@@ -12,23 +12,30 @@ export function WinChart({ moves, currentNodeId, onSelectNode }: WinChartProps) 
 
   const width = 400;
   const height = 96;
-  const stepX = moves.length > 1 ? width / (moves.length - 1) : width;
+  const isSingle = moves.length === 1;
+  const stepX = isSingle ? width : width / (moves.length - 1);
 
   const points = moves.map((m, i) => {
-    const x = i * stepX;
+    const x = isSingle ? width / 2 : i * stepX;
     const y = height - (Math.max(2, Math.min(98, m.winPctWhiteAfter)) / 100) * height;
-    return { x, y, move: m };
+    const sliceStart = isSingle ? 0 : i === 0 ? 0 : (i - 0.5) * stepX;
+    const sliceEnd = isSingle ? width : i === moves.length - 1 ? width : (i + 0.5) * stepX;
+    return { x, y, sliceStart, sliceWidth: sliceEnd - sliceStart, move: m };
   });
 
-  const areaPath = [
-    `M 0 ${height}`,
-    ...points.map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
-    `L ${points[points.length - 1].x.toFixed(1)} ${height} Z`,
-  ].join(' ');
+  const areaPath = isSingle
+    ? `M 0 ${height} L 0 ${points[0].y.toFixed(1)} L ${width} ${points[0].y.toFixed(1)} L ${width} ${height} Z`
+    : [
+        `M 0 ${height}`,
+        ...points.map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
+        `L ${points[points.length - 1].x.toFixed(1)} ${height} Z`,
+      ].join(' ');
 
-  const linePath = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(' ');
+  const linePath = isSingle
+    ? `M 0 ${points[0].y.toFixed(1)} L ${width} ${points[0].y.toFixed(1)}`
+    : points
+        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+        .join(' ');
 
   const activePoint = points.find((p) => p.move.nodeId === currentNodeId);
 
@@ -61,18 +68,42 @@ export function WinChart({ moves, currentNodeId, onSelectNode }: WinChartProps) 
             p.move.classification === 'miss';
           const isHighlight =
             p.move.classification === 'brilliant' || p.move.classification === 'great';
+          if (!isMistake && !isHighlight) return null;
           return (
-            <g key={p.move.nodeId} onClick={() => onSelectNode(p.move.nodeId)}>
-              <circle cx={p.x} cy={p.y} r={8} fill="transparent" />
-              {(isMistake || isHighlight) && (
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r={3}
-                  fill={isHighlight ? '#2dd4bf' : '#ef4444'}
-                />
-              )}
-            </g>
+            <circle
+              key={`dot_${p.move.nodeId}`}
+              cx={p.x}
+              cy={p.y}
+              r={3}
+              fill={isHighlight ? '#2dd4bf' : '#ef4444'}
+              pointerEvents="none"
+            />
+          );
+        })}
+
+        {points.map((p) => {
+          const label = `${p.move.moveNumber}${p.move.turn === 'w' ? '.' : '...'} ${p.move.san} (${p.move.evalAfterDisplay}, ${p.move.classification})`;
+          return (
+            <rect
+              key={p.move.nodeId}
+              x={p.sliceStart}
+              y={0}
+              width={p.sliceWidth}
+              height={height}
+              role="button"
+              tabIndex={0}
+              aria-label={label}
+              onClick={() => onSelectNode(p.move.nodeId)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectNode(p.move.nodeId);
+                }
+              }}
+              className="fill-transparent hover:fill-white/10 focus:fill-white/15 focus:outline-none cursor-pointer"
+            >
+              <title>{label}</title>
+            </rect>
           );
         })}
 
@@ -84,6 +115,7 @@ export function WinChart({ moves, currentNodeId, onSelectNode }: WinChartProps) 
             y2={height}
             stroke="#facc15"
             strokeWidth={2}
+            pointerEvents="none"
           />
         )}
       </svg>

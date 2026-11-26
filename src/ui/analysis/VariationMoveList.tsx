@@ -1,4 +1,5 @@
 import { ArrowUpCircle, Trash2 } from 'lucide-react';
+import { Fragment } from 'react';
 import type { MoveNode } from '../../core/chess/types';
 import { getMainLineIds } from '../../core/chess/variationTree';
 import { CLASSIFICATION_META } from '../../core/review/accuracyAndElo';
@@ -79,25 +80,36 @@ export function VariationMoveList() {
             cur = nextId ? tree.nodes[nextId] : undefined;
           }
           return (
-            <div key={altId} className="inline-flex items-center gap-1 bg-slate-800/80 px-1.5 py-0.5 rounded">
+            <div key={altId} className="inline-flex flex-wrap items-center gap-1 bg-slate-800/80 px-1.5 py-0.5 rounded">
               <span className="text-slate-500">(</span>
-              {chain.map((cid) => {
+              {chain.map((cid, idx) => {
                 const cn = tree.nodes[cid];
                 if (!cn) return null;
+                const prevNode = idx > 0 ? tree.nodes[chain[idx - 1]] : null;
+                const prefix =
+                  cn.turn === 'w'
+                    ? `${cn.moveNumber}.`
+                    : idx === 0 || prevNode?.comment
+                      ? `${cn.moveNumber}... `
+                      : '';
                 return (
-                  <button
-                    key={cid}
-                    type="button"
-                    onClick={() => goToNode(cid)}
-                    className={`px-1 rounded ${
-                      cid === currentNodeId
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-300 hover:text-emerald-400'
-                    }`}
-                  >
-                    {cn.turn === 'w' ? `${cn.moveNumber}.` : ''}
-                    {cn.san}
-                  </button>
+                  <Fragment key={cid}>
+                    <button
+                      type="button"
+                      onClick={() => goToNode(cid)}
+                      className={`px-1 rounded ${
+                        cid === currentNodeId
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-300 hover:text-emerald-400'
+                      }`}
+                    >
+                      {prefix}
+                      {cn.san}
+                    </button>
+                    {cn.comment && (
+                      <span className="text-slate-400 italic px-0.5">{cn.comment}</span>
+                    )}
+                  </Fragment>
                 );
               })}
               <span className="text-slate-500">)</span>

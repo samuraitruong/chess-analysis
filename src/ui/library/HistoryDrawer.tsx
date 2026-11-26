@@ -1,4 +1,5 @@
 import { History, Trash2, X } from 'lucide-react';
+import { useEffect } from 'react';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 
 /** Slide-over drawer listing IndexedDB-persisted games with load and delete actions. */
@@ -7,11 +8,26 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const loadSavedGame = useAnalysisStore((s) => s.loadSavedGame);
   const deleteSavedGame = useAnalysisStore((s) => s.deleteSavedGame);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex justify-end">
-      <div className="w-full max-w-md bg-[#171A21] border-l border-slate-800 h-full flex flex-col">
+    <div className="fixed inset-0 z-50 bg-black/60 flex justify-end" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Saved Games"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-[#171A21] border-l border-slate-800 h-full flex flex-col"
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-100">
             <History className="w-4 h-4 text-emerald-400" />

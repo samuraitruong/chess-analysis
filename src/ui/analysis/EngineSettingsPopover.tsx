@@ -17,6 +17,7 @@ export function EngineSettingsPopover() {
     <div className="relative">
       <button
         type="button"
+        aria-label="Settings"
         onClick={() => setOpen((o) => !o)}
         className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
       >

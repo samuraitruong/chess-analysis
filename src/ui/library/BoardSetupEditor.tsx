@@ -21,6 +21,21 @@ const GLYPH: Record<string, string> = {
   bK: '♚',
 };
 
+const PIECE_NAMES: Record<(typeof PALETTE)[number], string> = {
+  wP: 'White Pawn',
+  wN: 'White Knight',
+  wB: 'White Bishop',
+  wR: 'White Rook',
+  wQ: 'White Queen',
+  wK: 'White King',
+  bP: 'Black Pawn',
+  bN: 'Black Knight',
+  bB: 'Black Bishop',
+  bR: 'Black Rook',
+  bQ: 'Black Queen',
+  bK: 'Black King',
+};
+
 function boardFromFen(fen: string): Record<string, string> {
   const chess = new Chess(fen);
   const map: Record<string, string> = {};
@@ -73,10 +88,9 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
   const [pieces, setPieces] = useState<Record<string, string>>(() => boardFromFen(STANDARD_FEN));
   const [selectedTool, setSelectedTool] = useState<string>('erase');
   const [turn, setTurn] = useState<'w' | 'b'>('w');
-  const [castling, setCastling] = useState('KQkq');
   const [error, setError] = useState<string | null>(null);
 
-  const previewFen = buildFen(pieces, turn, castling);
+  const previewFen = buildFen(pieces, turn, 'KQkq');
 
   const handleLoad = () => {
     try {
@@ -118,6 +132,8 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
               <button
                 key={code}
                 type="button"
+                aria-label={`Place ${PIECE_NAMES[code]}`}
+                title={`Place ${PIECE_NAMES[code]}`}
                 onClick={() => setSelectedTool(code)}
                 className={`w-8 h-8 rounded text-lg border ${
                   selectedTool === code
@@ -174,7 +190,6 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
               type="button"
               onClick={() => {
                 setPieces(boardFromFen(STANDARD_FEN));
-                setCastling('KQkq');
               }}
               className="px-2 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700"
             >

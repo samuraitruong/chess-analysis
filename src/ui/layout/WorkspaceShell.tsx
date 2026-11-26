@@ -19,7 +19,7 @@ export function WorkspaceShell() {
   const [importOpen, setImportOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  useKeyboardShortcuts();
+  useKeyboardShortcuts(importOpen || historyOpen);
 
   useEffect(() => {
     void initializeApp();
@@ -41,7 +41,7 @@ export function WorkspaceShell() {
         </div>
       )}
 
-      <main className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(360px,0.9fr)] gap-4">
+      <main className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(360px,0.9fr)] lg:grid-rows-[minmax(0,1fr)] gap-4">
         <section className="flex items-center justify-center min-h-0">
           <AnalysisBoard />
         </section>

@@ -38,6 +38,46 @@ export function detectGamePhase(fen: string, ply: number, isBook: boolean): Game
   return nonKingMaterial <= 26 ? 'endgame' : 'middlegame';
 }
 
+const ACCURACY_ELO_ANCHORS: ReadonlyArray<readonly [number, number]> = [
+  [15, 400],
+  [50, 700],
+  [70, 1300],
+  [80, 1750],
+  [90, 2300],
+  [97, 2750],
+  [100, 2900],
+];
+
+const ACPL_ELO_ANCHORS: ReadonlyArray<readonly [number, number]> = [
+  [0, 2850],
+  [10, 2600],
+  [18, 2300],
+  [35, 1750],
+  [55, 1300],
+  [120, 700],
+  [200, 400],
+];
+
+/** Piecewise linear interpolation over sorted [x, y] anchor points, clamped to endpoints. */
+function interpolatePiecewise(
+  value: number,
+  anchors: ReadonlyArray<readonly [number, number]>
+): number {
+  if (value <= anchors[0][0]) return anchors[0][1];
+  const last = anchors[anchors.length - 1];
+  if (value >= last[0]) return last[1];
+
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const [x0, y0] = anchors[i];
+    const [x1, y1] = anchors[i + 1];
+    if (value >= x0 && value <= x1) {
+      const t = (value - x0) / (x1 - x0);
+      return y0 + t * (y1 - y0);
+    }
+  }
+  return last[1];
+}
+
 /** Estimate performance Elo in [400, 2900] rounded to 25 from accuracy, ACPL, and blunder rate. */
 export function estimatePerformanceElo(
   accuracy: number,
@@ -45,13 +85,16 @@ export function estimatePerformanceElo(
   blunderRate: number,
   opponentElo?: number
 ): number {
-  // Combine accuracy curve with ACPL penalty and blunder damping
-  const clampedAcc = Math.max(10, Math.min(99.5, accuracy));
-  const accComponent = 350 + 25.2 * clampedAcc + 0.08 * Math.pow(Math.max(0, clampedAcc - 60), 2);
-  const acplPenalty = Math.min(600, acpl * 2.2);
-  const blunderPenalty = blunderRate * 450;
+  const safeAcc = Number.isFinite(accuracy) ? Math.max(0, Math.min(100, accuracy)) : 50;
+  const safeAcpl = Number.isFinite(acpl) ? Math.max(0, acpl) : 50;
+  const safeBlunderRate = Number.isFinite(blunderRate)
+    ? Math.max(0, Math.min(1, blunderRate))
+    : 0;
 
-  let rawElo = accComponent - acplPenalty * 0.18 - blunderPenalty * 0.25;
+  const accElo = interpolatePiecewise(safeAcc, ACCURACY_ELO_ANCHORS);
+  const acplElo = interpolatePiecewise(safeAcpl, ACPL_ELO_ANCHORS);
+  let rawElo = accElo * 0.7 + acplElo * 0.3 - safeBlunderRate * 150;
+
   if (opponentElo && Number.isFinite(opponentElo) && opponentElo >= 300 && opponentElo <= 3200) {
     rawElo = rawElo * 0.8 + opponentElo * 0.2;
   }

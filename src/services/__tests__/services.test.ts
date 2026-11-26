@@ -21,16 +21,19 @@ describe('sample games, sound cues, and storage fallbacks', () => {
     }
   });
 
-  it('plays Web Audio cue when enabled and is a no-op when disabled', () => {
+  it('plays Web Audio cue when enabled, resumes suspended context, and is a no-op when disabled', () => {
     const start = vi.fn();
     const stop = vi.fn();
     const connect = vi.fn();
     const setValueAtTime = vi.fn();
     const exponentialRampToValueAtTime = vi.fn();
+    const resume = vi.fn().mockResolvedValue(undefined);
 
     class MockAudioContext {
       currentTime = 1;
+      state = 'suspended';
       destination = {};
+      resume = resume;
       createOscillator() {
         return {
           type: 'sine',
@@ -52,8 +55,10 @@ describe('sample games, sound cues, and storage fallbacks', () => {
 
     playChessSound('move', false);
     expect(start).not.toHaveBeenCalled();
+    expect(resume).not.toHaveBeenCalled();
 
     playChessSound('check', true);
+    expect(resume).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledTimes(1);
     expect(stop).toHaveBeenCalledTimes(1);
     expect(setValueAtTime).toHaveBeenCalledWith(620, 1);

@@ -67,6 +67,9 @@ export function ReviewPanel() {
             summary={reviewSummary}
             whiteName={tree.headers.White ?? 'White'}
             blackName={tree.headers.Black ?? 'Black'}
+            moves={reviewSummary.moves}
+            currentNodeId={currentNodeId}
+            onSelectNode={goToNode}
           />
           <WinChart
             moves={reviewSummary.moves}

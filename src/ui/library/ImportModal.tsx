@@ -1,5 +1,5 @@
 import { FileUp, Globe, Loader2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createTreeFromPgn, parseFenStrict } from '../../core/chess/pgnImport';
 import { createTreeFromFen } from '../../core/chess/variationTree';
 import {
@@ -23,6 +23,15 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
   const [games, setGames] = useState<ImportedGameSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -75,8 +84,17 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl bg-[#171A21] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+    <div
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Import or Setup Game"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl bg-[#171A21] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
           <h2 className="font-semibold text-base text-slate-100">Import or Setup Game</h2>
           <button
@@ -105,6 +123,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
               onClick={() => {
                 setTab(id);
                 setError(null);
+                setGames([]);
               }}
               className={`px-3 py-2 font-medium border-b-2 transition-colors whitespace-nowrap ${
                 tab === id
@@ -136,8 +155,17 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     accept=".pgn,.txt"
                     className="hidden"
                     onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (file) setTextInput(await file.text());
+                      const input = e.currentTarget;
+                      const file = input.files?.[0];
+                      if (!file) return;
+                      try {
+                        setError(null);
+                        setTextInput(await file.text());
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Unable to read PGN file.');
+                      } finally {
+                        input.value = '';
+                      }
                     }}
                   />
                 </label>
@@ -159,6 +187,12 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !loading) {
+                      e.preventDefault();
+                      void handleFetchOnline(tab);
+                    }
+                  }}
                   placeholder={`Enter ${tab === 'chesscom' ? 'Chess.com' : 'Lichess'} username`}
                   className="flex-1 rounded-lg bg-[#0F1115] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
                 />

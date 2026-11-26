@@ -349,6 +349,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           reviewProgress: { running: false, completed: 0, total: 0 },
           liveEval: null,
           threatEval: null,
+          hoveredPvFirstUci: null,
           showBestPreview: false,
           autoPlaying: false,
           retryState: INITIAL_RETRY_STATE,
@@ -359,8 +360,14 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       },
 
       setMode(mode) {
-        set({ mode, showBestPreview: false, autoPlaying: false });
-        if (mode !== 'play') {
+        set({ mode, showBestPreview: false, autoPlaying: false, hoveredPvFirstUci: null });
+        if (mode === 'play') {
+          liveAbort?.abort();
+          liveAbort = null;
+          if (get().engineStatus === 'analyzing') {
+            set({ engineStatus: 'ready' });
+          }
+        } else {
           botAbort?.abort();
           botAbort = null;
           set((s) => ({ botState: { ...s.botState, active: false, thinking: false } }));
@@ -436,7 +443,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         const playedNode = res.tree.nodes[res.nodeId];
         playSoundForSan(playedNode.san, s.engineSettings.soundEnabled);
 
-        if (s.retryState.active && s.retryState.targetNodeId) {
+        if (s.retryState.active && s.retryState.status !== 'solved' && s.retryState.targetNodeId) {
           const targetReview = s.reviewSummary?.moves.find(
             (m) => m.nodeId === s.retryState.targetNodeId
           );
@@ -469,6 +476,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           tree: res.tree,
           currentNodeId: res.nodeId,
           showBestPreview: false,
+          retryState: INITIAL_RETRY_STATE,
         });
 
         if (s.botState.active) {
@@ -652,6 +660,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         set({
           currentNodeId: node.parentId,
           showBestPreview: false,
+          hoveredPvFirstUci: null,
           retryState: {
             active: true,
             targetNodeId: nodeId,

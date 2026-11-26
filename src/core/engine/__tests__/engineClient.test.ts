@@ -467,4 +467,46 @@ describe('EngineClient', () => {
 
     client.dispose();
   });
+
+  it('ignores stale onmessage and onerror events from previously terminated workers', async () => {
+    vi.useFakeTimers();
+    const workers: MockStockfishWorker[] = [];
+    const client = new EngineClient(() => {
+      const w = new MockStockfishWorker();
+      if (workers.length === 0) {
+        w.autoRespondGo = false;
+        w.autoRespondStop = false;
+      }
+      workers.push(w);
+      return { worker: w, mode: 'single-thread' };
+    });
+
+    await client.init();
+    const stalled = client.analyzePosition({ fen: START_FEN, depth: 14, multiPv: 1 });
+    const stalledRejection = expect(stalled).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const stopPromise = client.stopCurrent();
+    await vi.advanceTimersByTimeAsync(1600);
+    await stopPromise;
+    await stalledRejection;
+    expect(workers).toHaveLength(2);
+
+    // Start a fresh search on worker[1]
+    workers[1].autoRespondGo = false;
+    const freshSearch = client.analyzePosition({ fen: START_FEN, depth: 12, multiPv: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Stale events from worker[0] must be completely ignored
+    workers[0].emit('bestmove a2a3');
+    workers[0].triggerError(new Error('stale crash'));
+
+    // Now finish on worker[1] -> resolves cleanly
+    workers[1].emit('info depth 12 multipv 1 score cp 35 nodes 100 nps 1000 pv d2d4 d7d5');
+    workers[1].emit('bestmove d2d4 ponder d7d5');
+    const result = await freshSearch;
+    expect(result.bestMoveUci).toBe('d2d4');
+
+    client.dispose();
+  });
 });

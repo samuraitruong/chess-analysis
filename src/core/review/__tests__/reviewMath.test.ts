@@ -21,9 +21,14 @@ describe('reviewMath', () => {
     expect(computeWinPctLoss(50, 60, 'w')).toBe(0);
   });
 
-  it('formats cp and mate evaluations', () => {
+  it('formats cp and mate evaluations without -0.0 artifacts', () => {
     expect(formatEvalDisplay('cp', 146)).toBe('+1.5');
+    expect(formatEvalDisplay('cp', 5)).toBe('+0.1');
+    expect(formatEvalDisplay('cp', 4)).toBe('0.0');
     expect(formatEvalDisplay('cp', 0)).toBe('0.0');
+    expect(formatEvalDisplay('cp', -1)).toBe('0.0');
+    expect(formatEvalDisplay('cp', -4)).toBe('0.0');
+    expect(formatEvalDisplay('cp', -5)).toBe('-0.1');
     expect(formatEvalDisplay('cp', -234)).toBe('-2.3');
     expect(formatEvalDisplay('mate', 3)).toBe('M3');
     expect(formatEvalDisplay('mate', -2)).toBe('-M2');
@@ -204,10 +209,54 @@ describe('reviewMath', () => {
     expect(detectGamePhase(startFen, 20, false)).toBe('middlegame');
     expect(detectGamePhase(endgameFen, 40, false)).toBe('endgame');
 
-    expect(estimatePerformanceElo(100, 0, 0)).toBeGreaterThanOrEqual(2400);
+    expect(estimatePerformanceElo(100, 0, 0)).toBeGreaterThanOrEqual(2600);
     expect(estimatePerformanceElo(10, 500, 1)).toBeGreaterThanOrEqual(400);
     expect(estimatePerformanceElo(95, 10, 0, 2200)).toBeLessThanOrEqual(2900);
     expect(CLASSIFICATION_META.brilliant.symbol).toBe('!!');
+  });
+
+  it('calibrates estimatePerformanceElo to Spec §5.4 tiers and preserves monotonicity', () => {
+    // Spec §5.4 targets
+    const beginner = estimatePerformanceElo(50, 120, 0.15);
+    expect(beginner).toBeGreaterThanOrEqual(600);
+    expect(beginner).toBeLessThanOrEqual(800);
+
+    const intermediate = estimatePerformanceElo(70, 55, 0.05);
+    expect(intermediate).toBeGreaterThanOrEqual(1200);
+    expect(intermediate).toBeLessThanOrEqual(1400);
+
+    const club = estimatePerformanceElo(80, 35, 0.02);
+    expect(club).toBeGreaterThanOrEqual(1650);
+    expect(club).toBeLessThanOrEqual(1850);
+
+    const master = estimatePerformanceElo(90, 18, 0);
+    expect(master).toBeGreaterThanOrEqual(2200);
+    expect(master).toBeLessThanOrEqual(2400);
+
+    const gm = estimatePerformanceElo(96, 7, 0);
+    expect(gm).toBeGreaterThanOrEqual(2600);
+    expect(gm).toBeLessThanOrEqual(2850);
+
+    // Monotonicity across accuracy
+    const accSamples = [20, 40, 50, 65, 70, 80, 88, 90, 95, 99];
+    for (let i = 1; i < accSamples.length; i++) {
+      expect(estimatePerformanceElo(accSamples[i], 30, 0)).toBeGreaterThanOrEqual(
+        estimatePerformanceElo(accSamples[i - 1], 30, 0)
+      );
+    }
+
+    // Monotonicity across ACPL (lower ACPL => higher or equal Elo)
+    const acplSamples = [200, 120, 80, 55, 35, 18, 10, 0];
+    for (let i = 1; i < acplSamples.length; i++) {
+      expect(estimatePerformanceElo(82, acplSamples[i], 0)).toBeGreaterThanOrEqual(
+        estimatePerformanceElo(82, acplSamples[i - 1], 0)
+      );
+    }
+
+    // Blunder rate penalty reduces Elo
+    expect(estimatePerformanceElo(75, 45, 0.3)).toBeLessThan(
+      estimatePerformanceElo(75, 45, 0)
+    );
   });
 
   it('generates readable coach feedback referencing best move on mistakes', () => {

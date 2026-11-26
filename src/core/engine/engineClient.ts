@@ -92,6 +92,7 @@ export class EngineClient {
     this.mode = mode;
 
     worker.onmessage = (ev) => {
+      if (this.worker !== worker) return;
       const text = typeof ev.data === 'string' ? ev.data : String(ev.data ?? '');
       for (const rawLine of text.split(/\r?\n/)) {
         const line = rawLine.trim();
@@ -100,6 +101,7 @@ export class EngineClient {
     };
 
     worker.onerror = () => {
+      if (this.worker !== worker) return;
       const err = new Error('Stockfish worker crashed');
       this.readyPromise = null;
       this.rejectLineWaiters(err);

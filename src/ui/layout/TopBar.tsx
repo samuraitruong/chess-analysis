@@ -53,6 +53,8 @@ export function TopBar({
             <button
               key={m.id}
               type="button"
+              aria-label={m.label}
+              aria-pressed={active}
               onClick={() => setMode(m.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                 active
@@ -70,6 +72,7 @@ export function TopBar({
       <div className="flex items-center gap-2">
         <button
           type="button"
+          aria-label="Import Game"
           onClick={onOpenImport}
           className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
         >
@@ -78,6 +81,7 @@ export function TopBar({
         </button>
         <button
           type="button"
+          aria-label="History"
           onClick={onOpenHistory}
           className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
         >

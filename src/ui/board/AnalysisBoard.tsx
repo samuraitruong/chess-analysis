@@ -198,7 +198,7 @@ export function AnalysisBoard() {
   const bottomPlayer = orientation === 'white' ? whitePlayer : blackPlayer;
 
   return (
-    <div className="flex flex-col gap-2 w-full max-w-[640px] mx-auto">
+    <div className="flex flex-col gap-2 w-full max-w-[640px] lg:max-w-[min(640px,calc(100vh-220px))] mx-auto">
       <PlayerBar player={topPlayer} />
 
       <div className="flex items-stretch gap-2.5">

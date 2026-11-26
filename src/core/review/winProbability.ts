@@ -21,6 +21,8 @@ export function formatEvalDisplay(scoreType: 'cp' | 'mate', score: number): stri
     return score > 0 ? `M${score}` : `-M${Math.abs(score)}`;
   }
   const pawns = score / 100;
-  const sign = pawns > 0.05 ? '+' : '';
-  return `${sign}${pawns.toFixed(1)}`;
+  if (Math.abs(pawns) < 0.05) return '0.0';
+  const formatted = pawns.toFixed(1);
+  if (formatted === '0.0' || formatted === '-0.0') return '0.0';
+  return pawns > 0 ? `+${formatted}` : formatted;
 }

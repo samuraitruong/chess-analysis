@@ -1,6 +1,6 @@
 import { Award, Info } from 'lucide-react';
 import { CLASSIFICATION_META } from '../../core/review/accuracyAndElo';
-import type { GameReviewSummary } from '../../core/review/types';
+import type { GameReviewSummary, MoveReview } from '../../core/review/types';
 import type { MoveClassification } from '../../core/chess/types';
 
 const SHOWN_CLASSES: MoveClassification[] = [
@@ -13,16 +13,65 @@ const SHOWN_CLASSES: MoveClassification[] = [
   'blunder',
 ];
 
-/** Displays opening badge, side-by-side accuracy/Elo cards, and classification breakdown. */
+/** Displays opening badge, side-by-side accuracy/Elo cards, and clickable classification counts. */
 export function ReviewSummaryCard({
   summary,
   whiteName,
   blackName,
+  moves,
+  currentNodeId,
+  onSelectNode,
 }: {
   summary: GameReviewSummary;
   whiteName: string;
   blackName: string;
+  moves?: MoveReview[];
+  currentNodeId?: string;
+  onSelectNode?: (nodeId: string) => void;
 }) {
+  const reviewMoves = moves ?? summary.moves;
+
+  const renderCountCell = (turn: 'w' | 'b', cls: MoveClassification, count: number) => {
+    const meta = CLASSIFICATION_META[cls];
+    const sideLabel = turn === 'w' ? 'White' : 'Black';
+    const alignClass = turn === 'w' ? 'justify-end pr-3' : 'justify-start pl-3';
+    const matching =
+      count > 0 && onSelectNode
+        ? reviewMoves.filter((m) => m.turn === turn && m.classification === cls)
+        : [];
+
+    if (matching.length === 0 || !onSelectNode) {
+      return (
+        <div className={`flex ${alignClass}`}>
+          <span className="font-semibold tabular-nums text-slate-200">{count}</span>
+        </div>
+      );
+    }
+
+    const handleJump = () => {
+      const currentIdx = currentNodeId
+        ? matching.findIndex((m) => m.nodeId === currentNodeId)
+        : -1;
+      const nextMove =
+        currentIdx >= 0 ? matching[(currentIdx + 1) % matching.length] : matching[0];
+      onSelectNode(nextMove.nodeId);
+    };
+
+    return (
+      <div className={`flex ${alignClass}`}>
+        <button
+          type="button"
+          onClick={handleJump}
+          aria-label={`Jump to ${sideLabel} ${meta.label} (${count})`}
+          title={`Jump to ${sideLabel} ${meta.label}`}
+          className="px-1.5 py-0.5 rounded font-semibold tabular-nums text-slate-200 hover:bg-slate-700/80 hover:text-emerald-300 transition-colors cursor-pointer"
+        >
+          {count}
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="bg-[#171A21] border border-slate-800 rounded-xl p-3 space-y-3">
       {summary.opening && (
@@ -58,9 +107,7 @@ export function ReviewSummaryCard({
           const bCount = summary.black.counts[cls];
           return (
             <div key={cls} className="grid grid-cols-[1fr_auto_1fr] items-center text-xs py-0.5">
-              <span className="text-right pr-3 font-semibold tabular-nums text-slate-200">
-                {wCount}
-              </span>
+              {renderCountCell('w', cls, wCount)}
               <span
                 className="px-2 py-0.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-slate-800/80 text-slate-200 min-w-[116px] justify-center"
                 style={{ borderLeft: `3px solid ${meta.color}` }}
@@ -68,9 +115,7 @@ export function ReviewSummaryCard({
                 <span>{meta.symbol}</span>
                 <span>{meta.label}</span>
               </span>
-              <span className="text-left pl-3 font-semibold tabular-nums text-slate-200">
-                {bCount}
-              </span>
+              {renderCountCell('b', cls, bCount)}
             </div>
           );
         })}

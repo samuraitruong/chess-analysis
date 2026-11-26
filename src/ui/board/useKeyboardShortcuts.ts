@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 
 /** Registers global keyboard navigation, board flip, engine toggle, and autoplay timer. */
-export function useKeyboardShortcuts() {
+export function useKeyboardShortcuts(disabled = false) {
   const stepMove = useAnalysisStore((s) => s.stepMove);
   const jumpStart = useAnalysisStore((s) => s.jumpStart);
   const jumpEnd = useAnalysisStore((s) => s.jumpEnd);
@@ -12,14 +12,17 @@ export function useKeyboardShortcuts() {
   const autoPlaying = useAnalysisStore((s) => s.autoPlaying);
 
   useEffect(() => {
-    if (!autoPlaying) return;
+    if (!autoPlaying || disabled) return;
     const id = setInterval(() => stepMove(1), 900);
     return () => clearInterval(id);
-  }, [autoPlaying, stepMove]);
+  }, [autoPlaying, disabled, stepMove]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (disabled) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -27,6 +30,16 @@ export function useKeyboardShortcuts() {
       ) {
         return;
       }
+
+      const isInteractiveControl =
+        target &&
+        (['BUTTON', 'A', 'SUMMARY'].includes(target.tagName) ||
+          (typeof target.closest === 'function' &&
+            Boolean(target.closest('button, a, summary, [role="button"]'))));
+      if (e.key === ' ' && isInteractiveControl) {
+        return;
+      }
+
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         stepMove(-1);
@@ -52,5 +65,5 @@ export function useKeyboardShortcuts() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stepMove, jumpStart, jumpEnd, flipBoard, toggleAutoPlay, toggleEngine]);
+  }, [disabled, stepMove, jumpStart, jumpEnd, flipBoard, toggleAutoPlay, toggleEngine]);
 }

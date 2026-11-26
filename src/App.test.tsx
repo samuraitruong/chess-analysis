@@ -96,12 +96,12 @@ describe('App workspace integration', () => {
     expect(screen.getByText(/Invalid FEN|king/i)).toBeInTheDocument();
 
     const modal = screen.getByText('Import or Setup Game').closest('div')!.parentElement!;
-    fireEvent.click(within(modal).getByRole('button', { name: '♔' }));
+    fireEvent.click(within(modal).getByRole('button', { name: 'Place White King' }));
     const e1Square = modal.querySelector('[data-square="e1"]');
     expect(e1Square).not.toBeNull();
     fireEvent.click(e1Square!);
 
-    fireEvent.click(within(modal).getByRole('button', { name: '♚' }));
+    fireEvent.click(within(modal).getByRole('button', { name: 'Place Black King' }));
     const e8Square = modal.querySelector('[data-square="e8"]');
     expect(e8Square).not.toBeNull();
     fireEvent.click(e8Square!);
@@ -161,5 +161,78 @@ describe('App workspace integration', () => {
     });
     expect(screen.queryByText('Saved Games (1)')).not.toBeInTheDocument();
     expect(useAnalysisStore.getState().gameId).toBe('saved-1');
+  });
+
+  it('closes ImportModal and HistoryDrawer on Escape/backdrop and clears online games on tab switch', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('archives')) {
+        return new Response(JSON.stringify({ archives: ['https://api.chess.com/pub/player/hikaru/games/2026/01'] }), {
+          status: 200,
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          games: [
+            {
+              url: 'https://chess.com/game/1',
+              pgn: '[White "Hikaru"]\n[Black "Opponent"]\n[Result "1-0"]\n\n1. e4 e5 1-0',
+              end_time: 1700000000,
+              white: { username: 'Hikaru', rating: 2800 },
+              black: { username: 'Opponent', rating: 2700 },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      await act(async () => {
+        render(<App />);
+      });
+
+      // TopBar accessible button names
+      expect(screen.getByRole('button', { name: 'History' })).toBeInTheDocument();
+
+      // Open ImportModal, upload .pgn file (reads text + resets value), fetch Chess.com games via Enter, switch to Lichess -> cleared
+      fireEvent.click(screen.getByRole('button', { name: 'Import Game' }));
+      expect(screen.getByRole('dialog', { name: 'Import or Setup Game' })).toBeInTheDocument();
+
+      const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+      const pgnFile = new File(['1. d4 d5 2. c4'], 'sample.pgn', { type: 'text/plain' });
+      Object.defineProperty(pgnFile, 'text', {
+        value: vi.fn().mockResolvedValue('1. d4 d5 2. c4'),
+      });
+      await act(async () => {
+        fireEvent.change(fileInput, { target: { files: [pgnFile] } });
+      });
+      expect(screen.getByPlaceholderText('Paste PGN or FEN here...')).toHaveValue('1. d4 d5 2. c4');
+      expect(fileInput.value).toBe('');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chess.com' }));
+      const usernameInput = screen.getByPlaceholderText('Enter Chess.com username');
+      fireEvent.change(usernameInput, { target: { value: 'hikaru' } });
+      await act(async () => {
+        fireEvent.keyDown(usernameInput, { key: 'Enter' });
+      });
+      expect(screen.getByText(/Hikaru \(2800\) vs Opponent \(2700\)/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Lichess' }));
+      expect(screen.queryByText(/Hikaru \(2800\) vs Opponent \(2700\)/)).not.toBeInTheDocument();
+
+      // Escape closes ImportModal
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Import or Setup Game' })).not.toBeInTheDocument();
+
+      // Backdrop click closes HistoryDrawer
+      fireEvent.click(screen.getByRole('button', { name: 'History' }));
+      const drawer = screen.getByRole('dialog', { name: 'Saved Games' });
+      expect(drawer).toBeInTheDocument();
+      fireEvent.click(drawer.parentElement!);
+      expect(screen.queryByRole('dialog', { name: 'Saved Games' })).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

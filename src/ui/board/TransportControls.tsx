@@ -32,12 +32,17 @@ export function TransportControls() {
   }, []);
 
   const copyText = async (type: 'fen' | 'pgn') => {
+    if (!navigator.clipboard?.writeText) return;
     const text =
       type === 'fen' ? tree.nodes[currentNodeId]?.fen ?? '' : exportTreeToPgn(tree);
-    await navigator.clipboard?.writeText(text);
-    setCopied(type);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopied(null), 1500);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(type);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(null), 1500);
+    } catch {
+      // Ignore clipboard write errors when permissions are unavailable
+    }
   };
 
   return (

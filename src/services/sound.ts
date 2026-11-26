@@ -17,6 +17,9 @@ export function playChessSound(
   if (!ctx) return;
 
   try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);

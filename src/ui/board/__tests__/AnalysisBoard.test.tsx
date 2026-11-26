@@ -194,4 +194,32 @@ describe('AnalysisBoard', () => {
 
     expect(screen.queryByRole('button', { name: 'Promote to q' })).not.toBeInTheDocument();
   });
+
+  it('bounds desktop board width by viewport height and guards clipboard errors in TransportControls', async () => {
+    const tree = createTreeFromFen();
+    useAnalysisStore.setState({
+      tree,
+      currentNodeId: tree.rootId,
+      mode: 'analysis',
+      liveEval: null,
+      threatEval: null,
+    });
+
+    const { container } = render(<AnalysisBoard />);
+    expect(container.firstElementChild?.className).toContain('lg:max-w-[min(640px,calc(100vh-220px))]');
+
+    // Clipboard rejection does not set "FEN Copied" or throw unhandled rejection
+    const writeText = vi.fn().mockRejectedValue(new Error('Clipboard denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const fenBtn = screen.getByRole('button', { name: 'FEN' });
+    await act(async () => {
+      fenBtn.click();
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('FEN Copied')).not.toBeInTheDocument();
+  });
 });

@@ -264,8 +264,50 @@ describe('useAnalysisStore', () => {
     expect(store.getState().playBoardMove('e7', 'e5')).toBe(true);
     expect(store.getState().retryState.status).toBe('solved');
 
+    // Follow-up exploration move after solving succeeds and clears retryState
+    expect(store.getState().playBoardMove('g1', 'f3')).toBe(true);
+    expect(store.getState().tree.nodes[store.getState().currentNodeId].san).toBe('Nf3');
+    expect(store.getState().retryState.active).toBe(false);
+
     store.getState().clearRetry();
     expect(store.getState().retryState.active).toBe(false);
+  });
+
+  it('aborts live analysis in setMode("play") and clears hoveredPvFirstUci on loadTree/startRetryMistake', async () => {
+    let liveAborted = false;
+    const analyzePosition = vi.fn(
+      ({ signal }: { signal?: AbortSignal }) =>
+        new Promise<EngineEvaluation>((_resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () => {
+              liveAborted = true;
+              reject(new Error('Search aborted'));
+            },
+            { once: true }
+          );
+        })
+    );
+    const engine = createMockEngine({ analyzePosition });
+    const store = createAnalysisStore({ engine: engine as never });
+    vi.spyOn(evalCacheAdapter, 'get').mockResolvedValue(null);
+
+    const tree = createTreeFromPgn('1. e4 e5');
+    store.getState().loadTree(tree, 'pgn');
+    await flushMicrotasks();
+
+    store.getState().setMode('play');
+    expect(liveAborted).toBe(true);
+
+    store.getState().setHoveredPvFirstUci('e2e4');
+    expect(store.getState().hoveredPvFirstUci).toBe('e2e4');
+    store.getState().loadTree(createTreeFromPgn('1. d4 d5'), 'pgn');
+    expect(store.getState().hoveredPvFirstUci).toBeNull();
+
+    const firstMoveId = store.getState().tree.nodes[store.getState().tree.rootId].childrenIds[0];
+    store.getState().setHoveredPvFirstUci('d2d4');
+    store.getState().startRetryMistake(firstMoveId);
+    expect(store.getState().hoveredPvFirstUci).toBeNull();
   });
 
   it('cancels an in-progress review cleanly without setting lastError', async () => {
