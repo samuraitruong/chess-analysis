@@ -41,7 +41,7 @@ export function WorkspaceShell() {
         </div>
       )}
 
-      <main className="flex-1 min-h-0 max-w-[1920px] w-full mx-auto p-2 sm:p-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(400px,500px)] lg:grid-rows-[minmax(0,1fr)] gap-4">
+      <main className="flex-1 min-h-0 w-full p-2 sm:p-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(400px,500px)] lg:grid-rows-[minmax(0,1fr)] gap-4">
         <section className="flex items-center justify-center min-h-0">
           <AnalysisBoard />
         </section>

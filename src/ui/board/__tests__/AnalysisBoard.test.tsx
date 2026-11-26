@@ -206,7 +206,7 @@ describe('AnalysisBoard', () => {
     });
 
     const { container } = render(<AnalysisBoard />);
-    expect(container.firstElementChild?.className).toContain('lg:max-w-[calc(100vh-180px)]');
+    expect(container.firstElementChild?.className).toContain('lg:max-w-[calc(100vh-170px)]');
 
     // Clipboard rejection does not set "FEN Copied" or throw unhandled rejection
     const writeText = vi.fn().mockRejectedValue(new Error('Clipboard denied'));
