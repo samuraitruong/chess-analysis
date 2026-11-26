@@ -11,32 +11,39 @@ export function EvalBar({ winPct, scoreLabel, orientation }: EvalBarProps) {
 
   return (
     <div
-      className="relative w-7 sm:w-8 h-full min-h-[280px] rounded-md overflow-hidden border border-slate-700/80 bg-[#1B1E26] flex flex-col select-none shrink-0"
+      className="relative w-7 sm:w-8 self-stretch min-h-[280px] rounded-md overflow-hidden border border-slate-700/80 bg-[#1B1E26] select-none shrink-0"
       aria-label={`Evaluation ${scoreLabel}`}
     >
-      {orientation === 'white' ? (
-        <>
-          <div
-            className="w-full bg-[#1C1F26] transition-[height] duration-300 ease-out"
-            style={{ height: `${100 - clamped}%` }}
-          />
-          <div
-            className="w-full bg-slate-100 transition-[height] duration-300 ease-out"
-            style={{ height: `${clamped}%` }}
-          />
-        </>
-      ) : (
-        <>
-          <div
-            className="w-full bg-slate-100 transition-[height] duration-300 ease-out"
-            style={{ height: `${clamped}%` }}
-          />
-          <div
-            className="w-full bg-[#1C1F26] transition-[height] duration-300 ease-out"
-            style={{ height: `${100 - clamped}%` }}
-          />
-        </>
-      )}
+      {/* Absolute inner wrapper ensures percentage heights resolve against the stretched bar height */}
+      <div className="absolute inset-0 flex flex-col">
+        {orientation === 'white' ? (
+          <>
+            <div
+              data-testid="eval-bar-dark"
+              className="w-full bg-[#1C1F26] transition-[height] duration-300 ease-out"
+              style={{ height: `${100 - clamped}%` }}
+            />
+            <div
+              data-testid="eval-bar-light"
+              className="w-full bg-slate-100 transition-[height] duration-300 ease-out"
+              style={{ height: `${clamped}%` }}
+            />
+          </>
+        ) : (
+          <>
+            <div
+              data-testid="eval-bar-light"
+              className="w-full bg-slate-100 transition-[height] duration-300 ease-out"
+              style={{ height: `${clamped}%` }}
+            />
+            <div
+              data-testid="eval-bar-dark"
+              className="w-full bg-[#1C1F26] transition-[height] duration-300 ease-out"
+              style={{ height: `${100 - clamped}%` }}
+            />
+          </>
+        )}
+      </div>
 
       <span
         className={`absolute left-0 right-0 text-center text-[10px] font-bold tabular-nums px-0.5 ${
