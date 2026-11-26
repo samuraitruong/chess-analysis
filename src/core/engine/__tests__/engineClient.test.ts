@@ -14,6 +14,8 @@ class MockStockfishWorker implements WorkerLike {
   terminated = false;
   autoRespondGo = true;
   autoRespondStop = true;
+  autoRespondUci = true;
+  autoRespondReady = true;
   private commandWaiters: Array<{ predicate: (cmd: string) => boolean; resolve: () => void }> = [];
 
   postMessage(cmd: string) {
@@ -26,9 +28,9 @@ class MockStockfishWorker implements WorkerLike {
       }
     }
 
-    if (cmd === 'uci') {
+    if (cmd === 'uci' && this.autoRespondUci) {
       queueMicrotask(() => this.emit('uciok'));
-    } else if (cmd === 'isready') {
+    } else if (cmd === 'isready' && this.autoRespondReady) {
       queueMicrotask(() => this.emit('readyok'));
     } else if (cmd.startsWith('go ') && this.autoRespondGo) {
       queueMicrotask(() => {
@@ -336,6 +338,132 @@ describe('EngineClient', () => {
 
     expect(workers[0].terminated).toBe(true);
     expect(workers).toHaveLength(2);
+
+    client.dispose();
+  });
+
+  it('does not resurrect a worker if dispose() is called while stopCurrent() is awaiting bestmove', async () => {
+    vi.useFakeTimers();
+    const workers: MockStockfishWorker[] = [];
+    const client = new EngineClient(() => {
+      const w = new MockStockfishWorker();
+      w.autoRespondGo = false;
+      w.autoRespondStop = false;
+      workers.push(w);
+      return { worker: w, mode: 'single-thread' };
+    });
+
+    await client.init();
+    const searchPromise = client.analyzePosition({ fen: START_FEN, depth: 12, multiPv: 1 });
+    const searchRejection = expect(searchPromise).rejects.toThrow('Search aborted');
+    await workers[0].waitForCommand((c) => c === 'go depth 12');
+
+    const stopPromise = client.stopCurrent();
+    client.dispose();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await stopPromise;
+    await searchRejection;
+
+    expect(workers).toHaveLength(1);
+    expect(workers[0].terminated).toBe(true);
+  });
+
+  it('settles active search when worker.onerror fires during stopCurrent()', async () => {
+    const workers: MockStockfishWorker[] = [];
+    const client = new EngineClient(() => {
+      const w = new MockStockfishWorker();
+      w.autoRespondGo = workers.length > 0;
+      w.autoRespondStop = false;
+      workers.push(w);
+      return { worker: w, mode: 'single-thread' };
+    });
+
+    await client.init();
+    const searchPromise = client.analyzePosition({ fen: START_FEN, depth: 14, multiPv: 1 });
+    await workers[0].waitForCommand((c) => c === 'go depth 14');
+
+    const stopPromise = client.stopCurrent();
+    workers[0].triggerError(new Error('crash during stop'));
+
+    await expect(searchPromise).rejects.toThrow('Search aborted');
+    await stopPromise;
+
+    expect(workers[0].terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+
+    const next = await client.analyzePosition({ fen: START_FEN, depth: 10, multiPv: 2 });
+    expect(next.bestMoveUci).toBe('e2e4');
+
+    client.dispose();
+  });
+
+  it('serializes overlapping analyzePosition/configure calls and coalesces concurrent stopCurrent()', async () => {
+    const worker = new MockStockfishWorker();
+    let goCount = 0;
+    const origPost = worker.postMessage.bind(worker);
+    worker.postMessage = (cmd: string) => {
+      if (cmd.startsWith('go ')) {
+        goCount += 1;
+        if (goCount === 1) {
+          // First search waits for `stop` instead of immediately returning `bestmove`
+          worker.autoRespondGo = false;
+        } else {
+          worker.autoRespondGo = true;
+        }
+      }
+      origPost(cmd);
+    };
+
+    const client = new EngineClient(() => ({ worker, mode: 'single-thread' }));
+    await client.init();
+
+    const fen2 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const first = client.analyzePosition({ fen: START_FEN, depth: 14, multiPv: 1 });
+    const second = client.analyzePosition({ fen: fen2, depth: 10, multiPv: 2 });
+
+    await expect(first).rejects.toThrow('Search aborted');
+    const secondEval = await second;
+    expect(secondEval.fen).toBe(fen2);
+    expect(secondEval.bestMoveUci).toBe('e2e4');
+
+    // Concurrent stopCurrent() calls coalesce to a single `stop` command
+    worker.sent = [];
+    worker.autoRespondGo = false;
+    const third = client.analyzePosition({ fen: START_FEN, depth: 14, multiPv: 2 });
+    await worker.waitForCommand((c) => c === 'go depth 14');
+    await Promise.all([client.stopCurrent(), client.stopCurrent()]);
+    await expect(third).rejects.toThrow('Search aborted');
+    expect(worker.sent.filter((c) => c === 'stop')).toHaveLength(1);
+
+    client.dispose();
+  });
+
+  it('terminates hung worker when spawnAndHandshake() times out on uciok or readyok', async () => {
+    vi.useFakeTimers();
+    const workers: MockStockfishWorker[] = [];
+    const client = new EngineClient(() => {
+      const w = new MockStockfishWorker();
+      if (workers.length === 0) {
+        w.autoRespondUci = false;
+      } else {
+        w.autoRespondReady = false;
+      }
+      workers.push(w);
+      return { worker: w, mode: 'single-thread' };
+    });
+
+    const uciInit = client.init();
+    const uciRejection = expect(uciInit).rejects.toThrow('Stockfish response timeout');
+    await vi.advanceTimersByTimeAsync(5100);
+    await uciRejection;
+    expect(workers[0].terminated).toBe(true);
+
+    const readyInit = client.init();
+    const readyRejection = expect(readyInit).rejects.toThrow('Stockfish response timeout');
+    await vi.advanceTimersByTimeAsync(5100);
+    await readyRejection;
+    expect(workers[1].terminated).toBe(true);
 
     client.dispose();
   });

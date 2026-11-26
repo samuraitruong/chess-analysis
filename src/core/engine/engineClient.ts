@@ -32,6 +32,9 @@ export class EngineClient {
   private readyPromise: Promise<EngineThreadMode> | null = null;
   private activeSearch: ActiveSearch | null = null;
   private pendingLineWaiters: LineWaiter[] = [];
+  private stopPromise: Promise<void> | null = null;
+  private opQueue: Promise<void> = Promise.resolve();
+  private disposeGeneration = 0;
   private lastConfig = {
     threads: 1,
     hashMb: 64,
@@ -50,16 +53,40 @@ export class EngineClient {
     return this.mode;
   }
 
-  async init(): Promise<EngineThreadMode> {
-    if (this.readyPromise) return this.readyPromise;
-    this.readyPromise = this.spawnAndHandshake().catch((err) => {
-      this.readyPromise = null;
-      throw err;
-    });
-    return this.readyPromise;
+  private enqueueOp<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.opQueue.then(fn, fn);
+    this.opQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
   }
 
-  private async spawnAndHandshake(): Promise<EngineThreadMode> {
+  private assertActiveGeneration(expectedGen: number): void {
+    if (this.disposeGeneration !== expectedGen) {
+      throw new Error('Engine disposed');
+    }
+  }
+
+  async init(): Promise<EngineThreadMode> {
+    const gen = this.disposeGeneration;
+    return this.enqueueOp(() => this.initInternal(gen));
+  }
+
+  private async initInternal(expectedGen: number): Promise<EngineThreadMode> {
+    this.assertActiveGeneration(expectedGen);
+    if (this.readyPromise) return this.readyPromise;
+    const promise = this.spawnAndHandshake(expectedGen).catch((err) => {
+      if (this.readyPromise === promise) {
+        this.readyPromise = null;
+      }
+      throw err;
+    });
+    this.readyPromise = promise;
+    return promise;
+  }
+
+  private async spawnAndHandshake(expectedGen: number): Promise<EngineThreadMode> {
     const { worker, mode } = this.factory();
     this.worker = worker;
     this.mode = mode;
@@ -81,9 +108,7 @@ export class EngineClient {
       this.activeSearch = null;
       if (search) {
         search.cleanupAbort?.();
-        if (!search.aborted) {
-          search.reject(err);
-        }
+        search.reject(search.aborted ? new Error('Search aborted') : err);
       }
 
       worker.terminate();
@@ -92,11 +117,22 @@ export class EngineClient {
       }
     };
 
-    this.send('uci');
-    await this.waitForLine((l) => l === 'uciok', 5000);
-    this.send('isready');
-    await this.waitForLine((l) => l === 'readyok', 5000);
-    return mode;
+    try {
+      this.assertActiveGeneration(expectedGen);
+      this.send('uci');
+      await this.waitForLine((l) => l === 'uciok', 5000);
+      this.assertActiveGeneration(expectedGen);
+      this.send('isready');
+      await this.waitForLine((l) => l === 'readyok', 5000);
+      this.assertActiveGeneration(expectedGen);
+      return mode;
+    } catch (err) {
+      worker.terminate();
+      if (this.worker === worker) {
+        this.worker = null;
+      }
+      throw err;
+    }
   }
 
   private handleLine(line: string): void {
@@ -199,17 +235,44 @@ export class EngineClient {
   }
 
   async stopCurrent(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise;
     const current = this.activeSearch;
     if (!current) return;
+
+    const gen = this.disposeGeneration;
     current.aborted = true;
     this.send('stop');
+
+    const promise = (async () => {
+      try {
+        await this.waitForLine((l) => l.startsWith('bestmove '), 1500);
+      } catch {
+        // Do not respawn if the client was disposed while stopping
+        if (this.disposeGeneration !== gen) {
+          return;
+        }
+        // Respawn hung or crashed worker cleanly
+        try {
+          this.teardownWorker('Engine restarted');
+          await this.initInternal(gen);
+          this.assertActiveGeneration(gen);
+          await this.applyConfig(this.lastConfig, gen);
+        } catch (err) {
+          if (this.disposeGeneration !== gen) {
+            return;
+          }
+          throw err;
+        }
+      }
+    })();
+
+    this.stopPromise = promise;
     try {
-      await this.waitForLine((l) => l.startsWith('bestmove '), 1500);
-    } catch {
-      // Respawn hung worker cleanly
-      this.dispose();
-      await this.init();
-      await this.configure(this.lastConfig);
+      await promise;
+    } finally {
+      if (this.stopPromise === promise) {
+        this.stopPromise = null;
+      }
     }
   }
 
@@ -220,9 +283,28 @@ export class EngineClient {
     limitStrength?: boolean;
     elo?: number;
   }): Promise<void> {
-    await this.init();
+    const gen = this.disposeGeneration;
+    return this.enqueueOp(async () => {
+      this.assertActiveGeneration(gen);
+      await this.initInternal(gen);
+      await this.stopCurrent();
+      this.assertActiveGeneration(gen);
+      await this.applyConfig(opts, gen);
+    });
+  }
+
+  private async applyConfig(
+    opts: {
+      threads?: number;
+      hashMb?: number;
+      multiPv?: number;
+      limitStrength?: boolean;
+      elo?: number;
+    },
+    expectedGen: number
+  ): Promise<void> {
+    this.assertActiveGeneration(expectedGen);
     this.lastConfig = { ...this.lastConfig, ...opts };
-    await this.stopCurrent();
 
     const effectiveThreads = this.mode === 'multi-thread' ? Math.max(1, this.lastConfig.threads) : 1;
     if (this.mode === 'multi-thread') {
@@ -240,6 +322,7 @@ export class EngineClient {
     }
     this.send('isready');
     await this.waitForLine((l) => l === 'readyok', 3000);
+    this.assertActiveGeneration(expectedGen);
   }
 
   private checkTerminalPosition(
@@ -314,7 +397,7 @@ export class EngineClient {
       if (params.signal) {
         const onAbort = () => {
           if (this.activeSearch === search) {
-            void this.stopCurrent();
+            void this.stopCurrent().catch(() => {});
           }
         };
         params.signal.addEventListener('abort', onAbort, { once: true });
@@ -340,25 +423,42 @@ export class EngineClient {
       throw new Error('Search aborted');
     }
 
-    await this.init();
-    await this.stopCurrent();
+    const gen = this.disposeGeneration;
+    const { promise } = await this.enqueueOp(async () => {
+      this.assertActiveGeneration(gen);
+      if (params.signal?.aborted) {
+        throw new Error('Search aborted');
+      }
 
-    if (params.signal?.aborted) {
-      throw new Error('Search aborted');
-    }
+      await this.initInternal(gen);
+      await this.stopCurrent();
+      this.assertActiveGeneration(gen);
 
-    if (this.lastConfig.multiPv !== params.multiPv || this.lastConfig.limitStrength) {
-      await this.configure({ multiPv: params.multiPv, limitStrength: false });
-    }
+      if (params.signal?.aborted) {
+        throw new Error('Search aborted');
+      }
 
-    return this.runSearch({
-      fen: params.fen,
-      targetDepth: params.depth,
-      multiPv: params.multiPv,
-      goCommand: `go depth ${params.depth}`,
-      onProgress: params.onProgress,
-      signal: params.signal,
+      if (this.lastConfig.multiPv !== params.multiPv || this.lastConfig.limitStrength) {
+        await this.applyConfig({ multiPv: params.multiPv, limitStrength: false }, gen);
+      }
+
+      if (params.signal?.aborted) {
+        throw new Error('Search aborted');
+      }
+
+      const searchPromise = this.runSearch({
+        fen: params.fen,
+        targetDepth: params.depth,
+        multiPv: params.multiPv,
+        goCommand: `go depth ${params.depth}`,
+        onProgress: params.onProgress,
+        signal: params.signal,
+      });
+      searchPromise.catch(() => {});
+      return { promise: searchPromise };
     });
+
+    return promise;
   }
 
   async findBotMove(params: {
@@ -374,36 +474,58 @@ export class EngineClient {
       throw new Error('Search aborted');
     }
 
-    await this.init();
-    await this.stopCurrent();
+    const gen = this.disposeGeneration;
+    const { promise } = await this.enqueueOp(async () => {
+      this.assertActiveGeneration(gen);
+      if (params.signal?.aborted) {
+        throw new Error('Search aborted');
+      }
 
-    if (params.signal?.aborted) {
-      throw new Error('Search aborted');
-    }
+      await this.initInternal(gen);
+      await this.stopCurrent();
+      this.assertActiveGeneration(gen);
 
-    await this.configure({ multiPv: 1, limitStrength: true, elo: params.elo });
+      if (params.signal?.aborted) {
+        throw new Error('Search aborted');
+      }
 
-    const evaluation = await this.runSearch({
-      fen: params.fen,
-      targetDepth: 12,
-      multiPv: 1,
-      goCommand: `go movetime ${params.moveTimeMs ?? 600}`,
-      signal: params.signal,
+      await this.applyConfig({ multiPv: 1, limitStrength: true, elo: params.elo }, gen);
+
+      if (params.signal?.aborted) {
+        throw new Error('Search aborted');
+      }
+
+      const searchPromise = this.runSearch({
+        fen: params.fen,
+        targetDepth: 12,
+        multiPv: 1,
+        goCommand: `go movetime ${params.moveTimeMs ?? 600}`,
+        signal: params.signal,
+      });
+      searchPromise.catch(() => {});
+      return { promise: searchPromise };
     });
+
+    const evaluation = await promise;
     return evaluation.bestMoveUci;
   }
 
-  dispose(): void {
+  private teardownWorker(reason: string): void {
     const search = this.activeSearch;
     this.activeSearch = null;
     if (search) {
       search.cleanupAbort?.();
-      search.reject(new Error(search.aborted ? 'Search aborted' : 'Engine disposed'));
+      search.reject(new Error(search.aborted ? 'Search aborted' : reason));
     }
 
     this.readyPromise = null;
-    this.rejectLineWaiters(new Error('Engine disposed'));
+    this.rejectLineWaiters(new Error(reason));
     this.worker?.terminate();
     this.worker = null;
+  }
+
+  dispose(): void {
+    this.disposeGeneration += 1;
+    this.teardownWorker('Engine disposed');
   }
 }
