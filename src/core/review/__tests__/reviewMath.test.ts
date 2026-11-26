@@ -160,10 +160,29 @@ describe('reviewMath', () => {
     // Greek gift-style Bxh7+ where king can recapture on h7 (knight/bishop value 3 >= 2)
     const greekGiftFen = 'r1bq1rk1/ppp2ppp/2n1pn2/3p4/2PP4/2NBPN2/PP3PPP/R1BQK2R w KQ - 0 8';
     expect(detectPieceSacrifice(greekGiftFen, 'd3h7', 'w')).toBe(true);
+    // Defended piece moving to a square attacked by equal/higher piece is NOT a sacrifice
+    const defendedRookFen = '4r1k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1';
+    expect(detectPieceSacrifice(defendedRookFen, 'e1e8', 'w')).toBe(false);
     // Pawn move e3e4 is not a piece sacrifice
     expect(detectPieceSacrifice(greekGiftFen, 'e3e4', 'w')).toBe(false);
     // Invalid move returns false cleanly
     expect(detectPieceSacrifice(greekGiftFen, 'a1a8', 'w')).toBe(false);
+
+    // Brilliant must reject already-winning (>82%) moves even with sacrifice flag
+    expect(
+      classifyMove({
+        isBook: false,
+        playedUci: 'd3h7',
+        bestUci: 'd3h7',
+        turn: 'w',
+        bestWinPctWhiteBefore: 86,
+        secondBestWinPctWhiteBefore: 70,
+        winPctWhiteAfter: 86,
+        bestScoreTypeBefore: 'cp',
+        afterScoreType: 'cp',
+        isPieceSacrifice: true,
+      })
+    ).toBe('great');
   });
 
   it('produces monotonic accuracy and higher Elo for cleaner play', () => {

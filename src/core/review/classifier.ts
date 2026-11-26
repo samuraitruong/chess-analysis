@@ -24,7 +24,12 @@ const PIECE_WORTH: Record<string, number> = {
   k: 0,
 };
 
-/** Detect whether a UCI move leaves a non-pawn, non-king piece capturable at a net material deficit. */
+/**
+ * Detect whether a UCI move is a genuine non-pawn piece sacrifice:
+ * either the destination square is undefended after an opponent capture,
+ * or the opponent can capture with a strictly cheaper piece (e.g. pawn/minor vs rook/queen)
+ * for a net material loss of at least 2 pawns.
+ */
 export function detectPieceSacrifice(fenBefore: string, uciMove: string, turn: 'w' | 'b'): boolean {
   try {
     const chess = new Chess(fenBefore);
@@ -32,25 +37,48 @@ export function detectPieceSacrifice(fenBefore: string, uciMove: string, turn: '
     const to = uciMove.slice(2, 4);
     const promotion = uciMove.length > 4 ? uciMove[4] : undefined;
     const moved = chess.move({ from, to, promotion });
-    if (!moved) return false;
-    // Only consider non-pawn sacrifices (N/B/R/Q)
+    if (!moved || chess.turn() === turn) return false;
+    // Only consider non-pawn, non-king sacrifices (N/B/R/Q)
     if (moved.piece === 'p' || moved.piece === 'k') return false;
 
     const capturedWorth = moved.captured ? PIECE_WORTH[moved.captured] : 0;
     const movedWorth = PIECE_WORTH[moved.piece];
+    if (movedWorth - capturedWorth < 2) return false;
 
-    // Check if opponent can capture on target square with lower or equal material gain
-    const oppMoves = chess.moves({ verbose: true }).filter((m) => m.to === to && m.captured);
-    if (oppMoves.length === 0) return false;
+    const oppCaptures = chess.moves({ verbose: true }).filter((m) => m.to === to && m.captured);
+    if (oppCaptures.length === 0) return false;
 
-    const bestRecaptureValue = movedWorth - capturedWorth;
-    return bestRecaptureValue >= 2 && chess.turn() !== turn;
+    // Pick opponent's cheapest legal capture on `to` (king treated as high unless square is undefended)
+    const sortedCaptures = [...oppCaptures].sort((a, b) => {
+      const wa = a.piece === 'k' ? 100 : PIECE_WORTH[a.piece];
+      const wb = b.piece === 'k' ? 100 : PIECE_WORTH[b.piece];
+      return wa - wb;
+    });
+    const cheapest = sortedCaptures[0];
+    const cheapestWorth = cheapest.piece === 'k' ? 100 : PIECE_WORTH[cheapest.piece];
+
+    // Simulate opponent's cheapest recapture and check if mover can recapture on `to`
+    const afterOpp = new Chess(chess.fen());
+    const oppPlayed = afterOpp.move({ from: cheapest.from, to: cheapest.to, promotion: cheapest.promotion });
+    if (!oppPlayed) return false;
+
+    const moverRecaptures = afterOpp.moves({ verbose: true }).filter((m) => m.to === to && m.captured);
+    const isUndefended = moverRecaptures.length === 0;
+
+    if (isUndefended) {
+      // Opponent wins the piece outright (minus whatever was initially captured)
+      return movedWorth - capturedWorth >= 2;
+    }
+
+    // Even if defended, it's a sacrifice if opponent's cheapest attacker is strictly cheaper
+    // (e.g. Rook/Queen placed where a pawn/minor can take it, net loss >= 2)
+    return cheapestWorth < 100 && movedWorth - capturedWorth - cheapestWorth >= 2;
   } catch {
     return false;
   }
 }
 
-/** Classify a played move using win-probability delta, sacrifice status, and alternative gaps. */
+/** Classify a played move using win-probability delta, strict sacrifice status, and alternative gaps. */
 export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   if (input.isBook) return 'book';
 
@@ -65,9 +93,10 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
 
   if (
     input.isPieceSacrifice &&
-    (isBestMove || delta <= 1.5) &&
-    bestMoverWin < 90 &&
-    afterMoverWin >= 45
+    (isBestMove || delta <= 0.5) &&
+    bestMoverWin < 82 &&
+    bestMoverWin >= 35 &&
+    afterMoverWin >= 50
   ) {
     return 'brilliant';
   }

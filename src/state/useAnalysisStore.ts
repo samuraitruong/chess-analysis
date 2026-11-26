@@ -95,6 +95,7 @@ export interface AnalysisStoreState {
   cycleVariation: (delta: -1 | 1) => void;
   playBoardMove: (from: string, to: string, promotion?: string) => boolean;
   playPvLineMoves: (uciMoves: string[]) => void;
+  playBestLineFromNode: (nodeId: string, uciMoves: string[], count?: number) => void;
   setMoveComment: (nodeId: string, comment: string) => void;
   setMoveNag: (nodeId: string, nag?: string) => void;
   promoteNodeVariation: (nodeId: string) => void;
@@ -688,6 +689,30 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           liveEval: null,
           threatEval: null,
           hoveredPvFirstUci: null,
+          hasUnsavedChanges: true,
+        });
+        void triggerLiveAnalysis();
+      },
+
+      playBestLineFromNode(nodeId, uciMoves, count = 6) {
+        const s = get();
+        const target = s.tree.nodes[nodeId];
+        if (!target || !target.parentId || uciMoves.length === 0) return;
+        let tree = s.tree;
+        let cursorId = target.parentId;
+        for (const uci of uciMoves.slice(0, count)) {
+          const res = appendOrFocusMove(tree, cursorId, parseUciMove(uci));
+          if (!res) break;
+          tree = res.tree;
+          cursorId = res.nodeId;
+        }
+        set({
+          tree,
+          currentNodeId: cursorId,
+          liveEval: null,
+          threatEval: null,
+          hoveredPvFirstUci: null,
+          showBestPreview: false,
           hasUnsavedChanges: true,
         });
         void triggerLiveAnalysis();

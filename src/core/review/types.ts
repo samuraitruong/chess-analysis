@@ -19,6 +19,8 @@ export interface MoveReview {
   uci: string;
   bestUci: string | null;
   bestSan: string | null;
+  bestLineUci?: string[];
+  bestLineSan?: string[];
   classification: MoveClassification;
   winPctWhiteBefore: number;
   winPctWhiteAfter: number;

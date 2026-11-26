@@ -98,6 +98,8 @@ function buildMoveReview(params: {
     uci: node.uci,
     bestUci,
     bestSan,
+    bestLineUci: bestLineBefore?.uciMoves.slice(0, 8) ?? [],
+    bestLineSan: bestLineBefore?.sanMoves.slice(0, 8) ?? [],
     classification,
     winPctWhiteBefore: bestWinPctWhiteBefore,
     winPctWhiteAfter,
