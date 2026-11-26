@@ -4,12 +4,15 @@ import { createTreeFromPgn } from '../core/chess/pgnImport';
 import type { VariationTree } from '../core/chess/types';
 import {
   appendOrFocusMove,
+  createTreeFromFen,
   deleteVariation,
   getMainLineIds,
   promoteVariation,
   setNodeComment,
   setNodeNag,
+  STANDARD_FEN,
 } from '../core/chess/variationTree';
+import { ADAPTIVE_ELO_STEP, clampBotElo } from '../core/engine/botPresets';
 import { EngineClient } from '../core/engine/engineClient';
 import {
   DEFAULT_ENGINE_SETTINGS,
@@ -58,7 +61,15 @@ export interface AnalysisStoreState {
   reviewSummary: GameReviewSummary | null;
   reviewProgress: { running: boolean; completed: number; total: number };
   retryState: RetryState;
-  botState: { active: boolean; humanSide: 'w' | 'b'; elo: number; thinking: boolean };
+  botState: {
+    active: boolean;
+    humanSide: 'w' | 'b';
+    elo: number;
+    thinking: boolean;
+    isAdaptive: boolean;
+    moveTimeMs: number;
+    lastResultMessage: string | null;
+  };
   autoPlaying: boolean;
   savedGames: SavedGameRecord[];
   collections: GameCollection[];
@@ -96,7 +107,12 @@ export interface AnalysisStoreState {
   cancelReview: () => void;
   startRetryMistake: (nodeId: string) => void;
   clearRetry: () => void;
-  startBotGame: (humanSide: 'w' | 'b', elo: number) => Promise<void>;
+  resetBoard: () => void;
+  startBotGame: (
+    humanSide: 'w' | 'b',
+    elo: number,
+    options?: boolean | { fromCurrentPosition?: boolean; isAdaptive?: boolean; moveTimeMs?: number }
+  ) => Promise<void>;
   stopBotGame: () => void;
   toggleAutoPlay: () => void;
   refreshSavedGames: () => Promise<void>;
@@ -107,6 +123,8 @@ export interface AnalysisStoreState {
   ) => Promise<void>;
   loadSavedGame: (record: SavedGameRecord) => void;
   deleteSavedGame: (id: string) => Promise<void>;
+  deleteSavedGamesBatch: (ids: string[]) => Promise<void>;
+  assignGamesBatchToCollection: (ids: string[], collectionId?: string) => Promise<void>;
   createCollection: (name: string) => Promise<GameCollection | null>;
   renameCollection: (id: string, name: string) => Promise<void>;
   deleteCollection: (id: string) => Promise<void>;
@@ -267,6 +285,74 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       });
     };
 
+    const finalizeBotGame = (chess: Chess) => {
+      const s = get();
+      const humanSide = s.botState.humanSide;
+      let outcome: 'win' | 'loss' | 'draw' = 'draw';
+      let resultHeader = '1/2-1/2';
+
+      if (chess.isCheckmate()) {
+        const winner = chess.turn() === 'w' ? 'b' : 'w';
+        resultHeader = winner === 'w' ? '1-0' : '0-1';
+        outcome = winner === humanSide ? 'win' : 'loss';
+      }
+
+      const prevElo = s.engineSettings.adaptiveBotElo;
+      const prevRec = s.engineSettings.adaptiveBotRecord;
+      let resultMessage =
+        outcome === 'win'
+          ? 'Checkmate! You won the game.'
+          : outcome === 'loss'
+            ? 'Checkmate! Stockfish won the game.'
+            : 'Game drawn.';
+
+      let nextSettings = s.engineSettings;
+      if (s.botState.isAdaptive) {
+        const delta =
+          outcome === 'win'
+            ? ADAPTIVE_ELO_STEP
+            : outcome === 'loss'
+              ? -ADAPTIVE_ELO_STEP
+              : 0;
+        const nextElo = clampBotElo(prevElo + delta);
+        const nextRec = {
+          wins: prevRec.wins + (outcome === 'win' ? 1 : 0),
+          losses: prevRec.losses + (outcome === 'loss' ? 1 : 0),
+          draws: prevRec.draws + (outcome === 'draw' ? 1 : 0),
+        };
+        nextSettings = {
+          ...s.engineSettings,
+          adaptiveBotElo: nextElo,
+          adaptiveBotRecord: nextRec,
+        };
+        void settingsStorage.save(nextSettings);
+
+        if (outcome === 'win') {
+          resultMessage = `You won! Adaptive Bot Elo increased: ${prevElo} → ${nextElo}`;
+        } else if (outcome === 'loss') {
+          resultMessage = `You lost! Adaptive Bot Elo reduced: ${prevElo} → ${nextElo}`;
+        } else {
+          resultMessage = `Draw! Adaptive Bot Elo remains ${nextElo}`;
+        }
+      }
+
+      set((st) => ({
+        engineSettings: nextSettings,
+        tree: {
+          ...st.tree,
+          headers: { ...st.tree.headers, Result: resultHeader },
+        },
+        botState: {
+          ...st.botState,
+          active: false,
+          thinking: false,
+          lastResultMessage: resultMessage,
+        },
+      }));
+      playChessSound('end', s.engineSettings.soundEnabled);
+      void persistCurrentGame();
+    };
+
     const maybePlayBotMove = async () => {
       const s = get();
       if (!s.botState.active) return;
@@ -274,8 +360,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       if (!node) return;
       const chess = new Chess(node.fen);
       if (chess.isGameOver()) {
-        set((st) => ({ botState: { ...st.botState, active: false, thinking: false } }));
-        playChessSound('end', s.engineSettings.soundEnabled);
+        finalizeBotGame(chess);
         return;
       }
       if (chess.turn() === s.botState.humanSide) return;
@@ -289,6 +374,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         const uci = await engine.findBotMove({
           fen: node.fen,
           elo: s.botState.elo,
+          moveTimeMs: s.botState.moveTimeMs,
           signal: controller.signal,
         });
         if (botAbort !== controller || controller.signal.aborted || !get().botState.active) {
@@ -311,6 +397,10 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           }));
           if (playedNode) {
             playSoundForSan(playedNode.san, get().engineSettings.soundEnabled);
+            const afterBotChess = new Chess(playedNode.fen);
+            if (afterBotChess.isGameOver()) {
+              finalizeBotGame(afterBotChess);
+            }
           }
         } else {
           set((st) => ({ botState: { ...st.botState, thinking: false } }));
@@ -340,7 +430,15 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       reviewSummary: null,
       reviewProgress: { running: false, completed: 0, total: 0 },
       retryState: INITIAL_RETRY_STATE,
-      botState: { active: false, humanSide: 'w', elo: 1500, thinking: false },
+      botState: {
+        active: false,
+        humanSide: 'w',
+        elo: 1500,
+        thinking: false,
+        isAdaptive: false,
+        moveTimeMs: 600,
+        lastResultMessage: null,
+      },
       autoPlaying: false,
       savedGames: [],
       collections: [],
@@ -392,7 +490,15 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           showBestPreview: false,
           autoPlaying: false,
           retryState: INITIAL_RETRY_STATE,
-          botState: { active: false, humanSide: 'w', elo: 1500, thinking: false },
+          botState: {
+        active: false,
+        humanSide: 'w',
+        elo: 1500,
+        thinking: false,
+        isAdaptive: false,
+        moveTimeMs: 600,
+        lastResultMessage: null,
+      },
           currentCollectionId: collectionId,
           hasUnsavedChanges: false,
         });
@@ -401,23 +507,49 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       },
 
       setMode(mode) {
-        set((s) => ({
-          mode,
-          showBestPreview: false,
-          autoPlaying: false,
-          hoveredPvFirstUci: null,
-          retryState: mode === 'review' ? s.retryState : INITIAL_RETRY_STATE,
-        }));
         if (mode === 'play') {
           liveAbort?.abort();
           liveAbort = null;
-          if (get().engineStatus === 'analyzing') {
-            set({ engineStatus: 'ready' });
+          const prevMode = get().mode;
+          if (prevMode !== 'play' && !get().botState.active) {
+            const freshTree = createTreeFromFen(STANDARD_FEN, { Event: 'Bot Game' });
+            set({
+              mode: 'play',
+              gameId: `game_${Date.now().toString(36)}`,
+              source: 'setup',
+              tree: freshTree,
+              currentNodeId: freshTree.rootId,
+              reviewSummary: null,
+              liveEval: null,
+              threatEval: null,
+              showBestPreview: false,
+              autoPlaying: false,
+              hoveredPvFirstUci: null,
+              retryState: INITIAL_RETRY_STATE,
+              hasUnsavedChanges: false,
+              engineStatus: get().engineStatus === 'analyzing' ? 'ready' : get().engineStatus,
+            });
+          } else {
+            set({
+              mode: 'play',
+              showBestPreview: false,
+              autoPlaying: false,
+              hoveredPvFirstUci: null,
+              retryState: INITIAL_RETRY_STATE,
+              engineStatus: get().engineStatus === 'analyzing' ? 'ready' : get().engineStatus,
+            });
           }
         } else {
           botAbort?.abort();
           botAbort = null;
-          set((s) => ({ botState: { ...s.botState, active: false, thinking: false } }));
+          set((s) => ({
+            mode,
+            showBestPreview: false,
+            autoPlaying: false,
+            hoveredPvFirstUci: null,
+            retryState: mode === 'review' ? s.retryState : INITIAL_RETRY_STATE,
+            botState: { ...s.botState, active: false, thinking: false },
+          }));
           void triggerLiveAnalysis();
         }
       },
@@ -736,14 +868,73 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         set({ retryState: INITIAL_RETRY_STATE });
       },
 
-      async startBotGame(humanSide, elo) {
+      resetBoard() {
+        get().loadTree(createTreeFromFen(STANDARD_FEN, { Event: 'New Analysis' }), 'setup');
+      },
+
+      async startBotGame(humanSide, elo, options = false) {
+        const opts =
+          typeof options === 'boolean' ? { fromCurrentPosition: options } : options;
+        const fromCurrentPosition = opts.fromCurrentPosition ?? false;
+        const isAdaptive = opts.isAdaptive ?? false;
+        const moveTimeMs = opts.moveTimeMs ?? 600;
+        const effectiveElo = isAdaptive ? get().engineSettings.adaptiveBotElo : elo;
+
         liveAbort?.abort();
+        liveAbort = null;
         botAbort?.abort();
-        set({
-          mode: 'play',
-          boardOrientation: humanSide === 'w' ? 'white' : 'black',
-          botState: { active: true, humanSide, elo, thinking: false },
-        });
+        if (fromCurrentPosition) {
+          set({
+            mode: 'play',
+            boardOrientation: humanSide === 'w' ? 'white' : 'black',
+            liveEval: null,
+            threatEval: null,
+            hoveredPvFirstUci: null,
+            showBestPreview: false,
+            retryState: INITIAL_RETRY_STATE,
+            botState: {
+              active: true,
+              humanSide,
+              elo: effectiveElo,
+              thinking: false,
+              isAdaptive,
+              moveTimeMs,
+              lastResultMessage: null,
+            },
+          });
+        } else {
+          const freshTree = createTreeFromFen(STANDARD_FEN, {
+            Event: isAdaptive ? 'Adaptive Bot Game' : 'Bot Game',
+            White: humanSide === 'w' ? 'Player' : `Stockfish (${effectiveElo})`,
+            Black: humanSide === 'b' ? 'Player' : `Stockfish (${effectiveElo})`,
+          });
+          set({
+            gameId: `game_${Date.now().toString(36)}`,
+            source: 'setup',
+            tree: freshTree,
+            currentNodeId: freshTree.rootId,
+            reviewSummary: null,
+            reviewProgress: { running: false, completed: 0, total: 0 },
+            mode: 'play',
+            boardOrientation: humanSide === 'w' ? 'white' : 'black',
+            liveEval: null,
+            threatEval: null,
+            hoveredPvFirstUci: null,
+            showBestPreview: false,
+            autoPlaying: false,
+            retryState: INITIAL_RETRY_STATE,
+            hasUnsavedChanges: false,
+            botState: {
+              active: true,
+              humanSide,
+              elo: effectiveElo,
+              thinking: false,
+              isAdaptive,
+              moveTimeMs,
+              lastResultMessage: null,
+            },
+          });
+        }
         await maybePlayBotMove();
       },
 
@@ -810,6 +1001,34 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         const games = await gameStorage.list();
         set((s) => ({
           savedGames: games.length > 0 ? games : s.savedGames.filter((g) => g.id !== id),
+        }));
+      },
+
+      async deleteSavedGamesBatch(ids) {
+        const idSet = new Set(ids);
+        for (const id of ids) {
+          await gameStorage.remove(id);
+        }
+        const games = await gameStorage.list();
+        set((s) => ({
+          savedGames: games.length > 0 ? games : s.savedGames.filter((g) => !idSet.has(g.id)),
+        }));
+      },
+
+      async assignGamesBatchToCollection(ids, collectionId) {
+        const idSet = new Set(ids);
+        const nextCol = collectionId || undefined;
+        const now = Date.now();
+        for (const game of get().savedGames) {
+          if (idSet.has(game.id)) {
+            await gameStorage.save({ ...game, collectionId: nextCol, updatedAt: now });
+          }
+        }
+        set((s) => ({
+          savedGames: s.savedGames.map((g) =>
+            idSet.has(g.id) ? { ...g, collectionId: nextCol, updatedAt: now } : g
+          ),
+          currentCollectionId: idSet.has(s.gameId) ? nextCol : s.currentCollectionId,
         }));
       },
 

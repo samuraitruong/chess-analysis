@@ -222,4 +222,22 @@ describe('AnalysisBoard', () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('FEN Copied')).not.toBeInTheDocument();
   });
+
+  it('removes all analysis arrows when mode is play', () => {
+    const tree = createTreeFromFen();
+    const startFen = tree.nodes[tree.rootId].fen;
+    useAnalysisStore.setState({
+      tree,
+      currentNodeId: tree.rootId,
+      mode: 'play',
+      hoveredPvFirstUci: 'e2e4',
+      showBestPreview: true,
+      liveEval: makeEval(startFen, 35, 54, 'd2d4'),
+      threatEval: makeEval(startFen, -40, 45, 'e7e5'),
+    });
+
+    render(<AnalysisBoard />);
+    expect(latestChessboardOptions?.arrows).toEqual([]);
+    expect(latestChessboardOptions?.clearArrowsOnPositionChange).toBe(true);
+  });
 });

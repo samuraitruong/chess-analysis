@@ -7,6 +7,7 @@ import {
   Pause,
   Play,
   Repeat,
+  RotateCcw,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { exportTreeToPgn } from '../../core/chess/variationTree';
@@ -18,6 +19,7 @@ export function TransportControls() {
   const jumpEnd = useAnalysisStore((s) => s.jumpEnd);
   const stepMove = useAnalysisStore((s) => s.stepMove);
   const flipBoard = useAnalysisStore((s) => s.flipBoard);
+  const resetBoard = useAnalysisStore((s) => s.resetBoard);
   const autoPlaying = useAnalysisStore((s) => s.autoPlaying);
   const toggleAutoPlay = useAnalysisStore((s) => s.toggleAutoPlay);
   const tree = useAnalysisStore((s) => s.tree);
@@ -104,6 +106,15 @@ export function TransportControls() {
           className="p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
         >
           <Repeat className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={resetBoard}
+          title="Reset board to starting position"
+          aria-label="Reset board"
+          className="p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
+        >
+          <RotateCcw className="w-4 h-4" />
         </button>
         <button
           type="button"

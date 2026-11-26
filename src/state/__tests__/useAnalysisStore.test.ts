@@ -747,4 +747,77 @@ describe('useAnalysisStore', () => {
     expect(store.getState().collections).toHaveLength(0);
     expect(store.getState().currentCollectionId).toBeUndefined();
   });
+
+  it('resets board to starting position via resetBoard and startBotGame default', async () => {
+    const engine = createMockEngine();
+    const store = createAnalysisStore({ engine: engine as never });
+
+    // Load a non-root game and advance into it
+    store.getState().loadTree(createTreeFromPgn('1. e4 e5 2. Nf3'), 'pgn');
+    store.getState().jumpEnd();
+    expect(store.getState().tree.nodes[store.getState().currentNodeId].san).toBe('Nf3');
+
+    // startBotGame defaults to resetting board to standard starting position and clearing evals
+    await store.getState().startBotGame('w', 1400);
+    expect(store.getState().mode).toBe('play');
+    expect(store.getState().currentNodeId).toBe(store.getState().tree.rootId);
+    expect(store.getState().tree.nodes[store.getState().tree.rootId].childrenIds).toEqual([]);
+    expect(store.getState().liveEval).toBeNull();
+
+    // Play a move then resetBoard
+    store.getState().playBoardMove('e2', 'e4');
+    expect(store.getState().tree.nodes[store.getState().currentNodeId].san).toBe('e4');
+    store.getState().resetBoard();
+    expect(store.getState().currentNodeId).toBe(store.getState().tree.rootId);
+    expect(store.getState().tree.nodes[store.getState().tree.rootId].childrenIds).toEqual([]);
+  });
+
+  it('resets board on setMode("play") and adapts bot Elo on win/loss with persistence', async () => {
+    const saveSettingsSpy = vi.spyOn(settingsStorage, 'save').mockResolvedValue(undefined);
+    vi.spyOn(gameStorage, 'save').mockResolvedValue(undefined);
+    vi.spyOn(gameStorage, 'list').mockResolvedValue([]);
+
+    const engine = createMockEngine();
+    const store = createAnalysisStore({ engine: engine as never });
+
+    // Load a game and step into it, then switch to 'play' mode -> resets to starting position
+    store.getState().loadTree(createTreeFromPgn('1. e4 e5'), 'pgn');
+    store.getState().jumpEnd();
+    store.getState().setMode('play');
+    expect(store.getState().currentNodeId).toBe(store.getState().tree.rootId);
+    expect(store.getState().tree.nodes[store.getState().tree.rootId].childrenIds).toEqual([]);
+
+    // Start Adaptive Bot from Fool's Mate-1 position where White plays Qh5# (human wins)
+    const preMateTree = createTreeFromPgn('1. f3 e5 2. g4');
+    store.getState().loadTree(preMateTree, 'pgn');
+    store.getState().jumpEnd();
+    await store.getState().startBotGame('b', 1200, { fromCurrentPosition: true, isAdaptive: true });
+    expect(store.getState().botState.elo).toBe(1200);
+
+    // Human plays 2...Qh4# -> checkmate win -> Adaptive Elo increases 1200 -> 1250
+    expect(store.getState().playBoardMove('d8', 'h4')).toBe(true);
+    await flushMicrotasks();
+    expect(store.getState().engineSettings.adaptiveBotElo).toBe(1250);
+    expect(store.getState().engineSettings.adaptiveBotRecord).toEqual({
+      wins: 1,
+      losses: 0,
+      draws: 0,
+    });
+    expect(store.getState().botState.lastResultMessage).toContain('1200 → 1250');
+    expect(saveSettingsSpy).toHaveBeenCalled();
+
+    // Start Adaptive Bot as White from Fool's Mate-1 where bot plays Qh4# (human loses)
+    engine.findBotMove.mockResolvedValueOnce('d8h4');
+    store.getState().loadTree(createTreeFromPgn('1. f3 e5 2. g4'), 'pgn');
+    store.getState().jumpEnd();
+    await store.getState().startBotGame('w', 1250, { fromCurrentPosition: true, isAdaptive: true });
+    await flushMicrotasks();
+    expect(store.getState().engineSettings.adaptiveBotElo).toBe(1200);
+    expect(store.getState().engineSettings.adaptiveBotRecord).toEqual({
+      wins: 1,
+      losses: 1,
+      draws: 0,
+    });
+    expect(store.getState().botState.lastResultMessage).toContain('1250 → 1200');
+  });
 });

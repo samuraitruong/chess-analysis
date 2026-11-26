@@ -83,6 +83,7 @@ export function AnalysisBoard() {
     : (currentReview?.evalAfterDisplay ?? '0.0');
 
   const arrows: Arrow[] = useMemo(() => {
+    if (mode === 'play') return [];
     const result: Arrow[] = [];
 
     if (showBestPreview && reviewSummary) {
@@ -94,7 +95,7 @@ export function AnalysisBoard() {
     if (hoveredPvFirstUci) {
       const hoverArrow = uciToArrow(hoveredPvFirstUci, 'rgba(250, 204, 21, 0.9)');
       if (hoverArrow) result.push(hoverArrow);
-    } else if (engineSettings.showArrows && currentLiveEval && mode !== 'play') {
+    } else if (engineSettings.showArrows && currentLiveEval) {
       const count = Math.min(engineSettings.visibleArrowCount, currentLiveEval.lines.length);
       for (let i = 0; i < count; i++) {
         const uci = currentLiveEval.lines[i]?.uciMoves[0];
@@ -144,7 +145,8 @@ export function AnalysisBoard() {
     position: fen,
     boardOrientation: orientation,
     arrows,
-    allowDrawingArrows: true,
+    allowDrawingArrows: mode !== 'play',
+    clearArrowsOnPositionChange: true,
     squareStyles: lastMoveSquares,
     lightSquareStyle: { backgroundColor: theme.light },
     darkSquareStyle: { backgroundColor: theme.dark },

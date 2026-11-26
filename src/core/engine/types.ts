@@ -40,6 +40,8 @@ export interface EngineSettings {
   visibleArrowCount: number;
   boardTheme: BoardThemeId;
   soundEnabled: boolean;
+  adaptiveBotElo: number;
+  adaptiveBotRecord: { wins: number; losses: number; draws: number };
 }
 
 export const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
@@ -53,4 +55,6 @@ export const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
   visibleArrowCount: 3,
   boardTheme: 'slate',
   soundEnabled: true,
+  adaptiveBotElo: 1200,
+  adaptiveBotRecord: { wins: 0, losses: 0, draws: 0 },
 };

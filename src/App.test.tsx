@@ -47,7 +47,11 @@ describe('App workspace integration', () => {
     expect(screen.getByRole('button', { name: /Start Game Review/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Play vs Bot/i }));
-    expect(screen.getByText(/Play vs Stockfish from Current Position/i)).toBeInTheDocument();
+    expect(screen.getByText(/Play vs Stockfish/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Presets' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Adaptive' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Adaptive' }));
+    expect(screen.getByText(/Adaptive Bot Rating/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /^Analysis$/i }));
     expect(screen.getByText('Stockfish 19 NNUE')).toBeInTheDocument();
@@ -149,9 +153,16 @@ describe('App workspace integration', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /History/i }));
-    expect(screen.getByText('Saved Games (1)')).toBeInTheDocument();
+    expect(screen.getByText('Game Library (1)')).toBeInTheDocument();
     expect(screen.getByText('Alice vs Bob (1-0)')).toBeInTheDocument();
     expect(screen.getByText(/Custom Endgame · Accuracy 94.2% \/ 88.5%/)).toBeInTheDocument();
+
+    // Search library filters out non-matching games
+    const searchInput = screen.getByLabelText('Search library');
+    fireEvent.change(searchInput, { target: { value: 'Carlsen' } });
+    expect(screen.queryByText('Alice vs Bob (1-0)')).not.toBeInTheDocument();
+    fireEvent.change(searchInput, { target: { value: '' } });
+    expect(screen.getByText('Alice vs Bob (1-0)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle('Delete saved game'));
     expect(deleteSpy).toHaveBeenCalledWith('saved-1');
@@ -159,7 +170,7 @@ describe('App workspace integration', () => {
     await act(async () => {
       fireEvent.click(screen.getByText('Alice vs Bob (1-0)'));
     });
-    expect(screen.queryByText('Saved Games (1)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Game Library (1)')).not.toBeInTheDocument();
     expect(useAnalysisStore.getState().gameId).toBe('saved-1');
   });
 
