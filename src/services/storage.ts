@@ -4,6 +4,12 @@ import { DEFAULT_ENGINE_SETTINGS, type EngineEvaluation, type EngineSettings } f
 import type { ReviewEvalCache } from '../core/review/runGameReview';
 import type { GameReviewSummary } from '../core/review/types';
 
+export interface GameCollection {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
 export interface SavedGameRecord {
   id: string;
   createdAt: number;
@@ -13,6 +19,7 @@ export interface SavedGameRecord {
   black: string;
   result: string;
   opening: string;
+  collectionId?: string;
   whiteAccuracy?: number;
   blackAccuracy?: number;
   tree: VariationTree;
@@ -37,6 +44,7 @@ class ChessAnalysisDatabase extends Dexie {
   games!: Table<SavedGameRecord, string>;
   evalCache!: Table<EvalCacheRecord, string>;
   settings!: Table<SettingsRecord, string>;
+  collections!: Table<GameCollection, string>;
 
   constructor() {
     super('ChessAnalysisDB');
@@ -44,6 +52,12 @@ class ChessAnalysisDatabase extends Dexie {
       games: 'id, updatedAt, createdAt',
       evalCache: 'key, fen, createdAt',
       settings: 'id',
+    });
+    this.version(2).stores({
+      games: 'id, updatedAt, createdAt, collectionId',
+      evalCache: 'key, fen, createdAt',
+      settings: 'id',
+      collections: 'id, createdAt',
     });
   }
 }
@@ -55,6 +69,7 @@ function makeEvalKey(fen: string, depth: number, multiPv: number): string {
   return `${fen}::${depth}::${multiPv}`;
 }
 
+/** IndexedDB cache adapter storing Stockfish evaluations keyed by FEN, depth, and MultiPV. */
 export const evalCacheAdapter: ReviewEvalCache = {
   async get(fen: string, minDepth: number, minMultiPv: number): Promise<EngineEvaluation | null> {
     try {
@@ -92,6 +107,7 @@ export const evalCacheAdapter: ReviewEvalCache = {
   },
 };
 
+/** IndexedDB persistence helpers for saved games and cached review summaries. */
 export const gameStorage = {
   async list(): Promise<SavedGameRecord[]> {
     try {
@@ -116,6 +132,32 @@ export const gameStorage = {
   },
 };
 
+/** IndexedDB persistence helpers for user-created game collections. */
+export const collectionStorage = {
+  async list(): Promise<GameCollection[]> {
+    try {
+      return await db.collections.orderBy('createdAt').toArray();
+    } catch {
+      return [];
+    }
+  },
+  async save(collection: GameCollection): Promise<void> {
+    try {
+      await db.collections.put(collection);
+    } catch {
+      // Ignore quota errors cleanly
+    }
+  },
+  async remove(id: string): Promise<void> {
+    try {
+      await db.collections.delete(id);
+    } catch {
+      // Ignore
+    }
+  },
+};
+
+/** IndexedDB persistence helpers for user engine and board settings. */
 export const settingsStorage = {
   async load(): Promise<EngineSettings> {
     try {

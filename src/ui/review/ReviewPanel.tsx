@@ -1,5 +1,6 @@
 import { Sparkles, X } from 'lucide-react';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
+import { MoveAnnotationEditor } from '../analysis/MoveAnnotationEditor';
 import { VariationMoveList } from '../analysis/VariationMoveList';
 import { CoachCard } from './CoachCard';
 import { ReviewSummaryCard } from './ReviewSummaryCard';
@@ -83,6 +84,7 @@ export function ReviewPanel() {
       <div className="flex-1 min-h-[180px]">
         <VariationMoveList />
       </div>
+      <MoveAnnotationEditor />
     </div>
   );
 }

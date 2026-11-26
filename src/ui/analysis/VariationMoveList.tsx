@@ -1,11 +1,11 @@
-import { ArrowUpCircle, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, Clock, Trash2 } from 'lucide-react';
 import { Fragment } from 'react';
 import type { MoveNode } from '../../core/chess/types';
 import { getMainLineIds } from '../../core/chess/variationTree';
 import { CLASSIFICATION_META } from '../../core/review/accuracyAndElo';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 
-/** Interactive variation-tree move list supporting main line, inline sidelines, promotion, and deletion. */
+/** Interactive variation-tree move list supporting main line, comments, NAGs, clocks, sidelines, promotion, and deletion. */
 export function VariationMoveList() {
   const tree = useAnalysisStore((s) => s.tree);
   const currentNodeId = useAnalysisStore((s) => s.currentNodeId);
@@ -48,16 +48,60 @@ export function VariationMoveList() {
             : 'text-slate-200 hover:bg-slate-800'
         }`}
       >
-        <span>{node.san}</span>
-        {meta && (
-          <span
-            className="text-[10px] font-bold"
-            style={{ color: isActive ? '#fff' : meta.color }}
-          >
-            {meta.symbol}
-          </span>
-        )}
+        <span className="truncate">
+          {node.san}
+          {node.nag && <span className="text-amber-300 font-bold">{node.nag}</span>}
+        </span>
+        <span className="flex items-center gap-1 shrink-0">
+          {node.clock && (
+            <span
+              className={`text-[10px] tabular-nums inline-flex items-center gap-0.5 ${
+                isActive ? 'text-emerald-100' : 'text-slate-500'
+              }`}
+            >
+              <Clock className="w-2.5 h-2.5" />
+              {node.clock}
+            </span>
+          )}
+          {meta && (
+            <span
+              className="text-[10px] font-bold"
+              style={{ color: isActive ? '#fff' : meta.color }}
+            >
+              {meta.symbol}
+            </span>
+          )}
+        </span>
       </button>
+    );
+  };
+
+  const renderMainComments = (whiteId?: string, blackId?: string) => {
+    const wNode = whiteId ? tree.nodes[whiteId] : undefined;
+    const bNode = blackId ? tree.nodes[blackId] : undefined;
+    if (!wNode?.comment && !bNode?.comment) return null;
+
+    return (
+      <div className="col-span-3 pl-9 pr-2 py-1 space-y-0.5 text-[11px] text-slate-300/90 bg-slate-900/40 rounded my-0.5">
+        {wNode?.comment && (
+          <div className="italic">
+            <span className="not-italic font-semibold text-slate-400 mr-1">
+              {wNode.moveNumber}. {wNode.san}
+              {wNode.nag ?? ''}:
+            </span>
+            {wNode.comment}
+          </div>
+        )}
+        {bNode?.comment && (
+          <div className="italic">
+            <span className="not-italic font-semibold text-slate-400 mr-1">
+              {bNode.moveNumber}... {bNode.san}
+              {bNode.nag ?? ''}:
+            </span>
+            {bNode.comment}
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -80,7 +124,10 @@ export function VariationMoveList() {
             cur = nextId ? tree.nodes[nextId] : undefined;
           }
           return (
-            <div key={altId} className="inline-flex flex-wrap items-center gap-1 bg-slate-800/80 px-1.5 py-0.5 rounded">
+            <div
+              key={altId}
+              className="inline-flex flex-wrap items-center gap-1 bg-slate-800/80 px-1.5 py-0.5 rounded"
+            >
               <span className="text-slate-500">(</span>
               {chain.map((cid, idx) => {
                 const cn = tree.nodes[cid];
@@ -105,6 +152,7 @@ export function VariationMoveList() {
                     >
                       {prefix}
                       {cn.san}
+                      {cn.nag ?? ''}
                     </button>
                     {cn.comment && (
                       <span className="text-slate-400 italic px-0.5">{cn.comment}</span>
@@ -151,6 +199,7 @@ export function VariationMoveList() {
               </span>
               <div>{renderMoveChip(row.whiteId)}</div>
               <div>{renderMoveChip(row.blackId)}</div>
+              {renderMainComments(row.whiteId, row.blackId)}
               {renderSidelines(row.whiteId)}
               {renderSidelines(row.blackId)}
             </div>

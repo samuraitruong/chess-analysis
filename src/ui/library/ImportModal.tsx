@@ -1,6 +1,11 @@
-import { FileUp, Globe, Loader2, X } from 'lucide-react';
+import { FileUp, FolderPlus, Globe, Loader2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { createTreeFromPgn, parseFenStrict } from '../../core/chess/pgnImport';
+import {
+  createTreeFromPgn,
+  parseFenStrict,
+  splitPgnGames,
+  type ParsedPgnGameSummary,
+} from '../../core/chess/pgnImport';
 import { createTreeFromFen } from '../../core/chess/variationTree';
 import {
   fetchChessComArchives,
@@ -14,11 +19,18 @@ import { BoardSetupEditor } from './BoardSetupEditor';
 
 type Tab = 'pgn' | 'chesscom' | 'lichess' | 'setup' | 'samples';
 
-/** Modal dialog for importing PGN/FEN, fetching Chess.com/Lichess games, setting up boards, or loading sample games. */
+/** Modal dialog for importing PGN/FEN (single or multi-game), fetching Chess.com/Lichess games, setting up boards, or loading sample games. */
 export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const loadTree = useAnalysisStore((s) => s.loadTree);
+  const collections = useAnalysisStore((s) => s.collections);
+  const createCollection = useAnalysisStore((s) => s.createCollection);
+  const saveGamesBatch = useAnalysisStore((s) => s.saveGamesBatch);
+
   const [tab, setTab] = useState<Tab>('pgn');
   const [textInput, setTextInput] = useState('');
+  const [pgnGames, setPgnGames] = useState<ParsedPgnGameSummary[]>([]);
+  const [selectedCollectionId, setSelectedCollectionId] = useState('');
+  const [newCollectionName, setNewCollectionName] = useState('');
   const [username, setUsername] = useState('');
   const [games, setGames] = useState<ImportedGameSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -43,12 +55,51 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
       if (/^[pnbrqkPNBRQK1-8/]+\s+[wb]\s+/.test(trimmed)) {
         const validFen = parseFenStrict(trimmed);
         loadTree(createTreeFromFen(validFen, { Event: 'FEN Analysis' }), 'fen');
-      } else {
-        loadTree(createTreeFromPgn(trimmed), 'pgn');
+        onClose();
+        return;
       }
+
+      const parsedList = splitPgnGames(trimmed);
+      if (parsedList.length > 1) {
+        setPgnGames(parsedList);
+        return;
+      }
+
+      loadTree(createTreeFromPgn(trimmed), 'pgn');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to parse PGN or FEN.');
+    }
+  };
+
+  const handleSelectPgnGame = (game: ParsedPgnGameSummary) => {
+    setError(null);
+    try {
+      loadTree(createTreeFromPgn(game.pgn), 'pgn');
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to parse selected game.');
+    }
+  };
+
+  const handleSaveAllToCollection = async () => {
+    setError(null);
+    try {
+      let targetColId = selectedCollectionId || undefined;
+      if (newCollectionName.trim()) {
+        const created = await createCollection(newCollectionName);
+        if (created) targetColId = created.id;
+      }
+      const items = pgnGames.map((g) => ({
+        tree: createTreeFromPgn(g.pgn),
+        source: 'pgn' as const,
+      }));
+      await saveGamesBatch(items, targetColId);
+      setNewCollectionName('');
+      loadTree(items[0].tree, 'pgn', undefined, undefined, targetColId);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed saving games to collection.');
     }
   };
 
@@ -137,47 +188,126 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
         </div>
 
         <div className="p-4 overflow-y-auto space-y-3 text-sm">
-          {tab === 'pgn' && (
-            <>
-              <textarea
-                rows={7}
-                value={textInput}
-                onChange={(e) => setTextInput(e.target.value)}
-                placeholder="Paste PGN or FEN here..."
-                className="w-full rounded-lg bg-[#0F1115] border border-slate-700 p-3 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
-              />
-              <div className="flex items-center justify-between gap-2">
-                <label className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer inline-flex items-center gap-1.5">
-                  <FileUp className="w-3.5 h-3.5" />
-                  Upload .pgn file
-                  <input
-                    type="file"
-                    accept=".pgn,.txt"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const input = e.currentTarget;
-                      const file = input.files?.[0];
-                      if (!file) return;
-                      try {
-                        setError(null);
-                        setTextInput(await file.text());
-                      } catch (err) {
-                        setError(err instanceof Error ? err.message : 'Unable to read PGN file.');
-                      } finally {
-                        input.value = '';
-                      }
-                    }}
-                  />
-                </label>
+          {tab === 'pgn' && pgnGames.length > 1 ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-emerald-400">
+                  Found {pgnGames.length} games in PGN — select one to analyze:
+                </span>
                 <button
                   type="button"
-                  onClick={handleLoadText}
-                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                  onClick={() => setPgnGames([])}
+                  className="text-slate-400 hover:text-slate-200 underline"
                 >
-                  Load PGN / FEN
+                  Back to PGN text
                 </button>
               </div>
-            </>
+
+              <div className="divide-y divide-slate-800 max-h-60 overflow-y-auto border border-slate-800 rounded-lg">
+                {pgnGames.map((g) => (
+                  <button
+                    key={g.index}
+                    type="button"
+                    onClick={() => handleSelectPgnGame(g)}
+                    className="w-full text-left px-3 py-2 hover:bg-slate-800/60 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-100 truncate">
+                        #{g.index + 1} · {g.white} {g.whiteElo ? `(${g.whiteElo})` : ''} vs{' '}
+                        {g.black} {g.blackElo ? `(${g.blackElo})` : ''}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {[g.event, g.round ? `Rd ${g.round}` : '', g.date, g.eco]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold shrink-0">
+                      {g.result}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-[#111318] border border-slate-800 flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={selectedCollectionId}
+                  onChange={(e) => setSelectedCollectionId(e.target.value)}
+                  aria-label="Select collection for batch save"
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-100"
+                >
+                  <option value="">Uncategorized</option>
+                  {collections.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={newCollectionName}
+                  onChange={(e) => setNewCollectionName(e.target.value)}
+                  placeholder="Or new collection name..."
+                  className="flex-1 min-w-[140px] bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleSaveAllToCollection()}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  Save All ({pgnGames.length})
+                </button>
+              </div>
+            </div>
+          ) : (
+            tab === 'pgn' && (
+              <>
+                <textarea
+                  rows={7}
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  placeholder="Paste single or multi-game PGN or FEN here..."
+                  className="w-full rounded-lg bg-[#0F1115] border border-slate-700 p-3 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <label className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer inline-flex items-center gap-1.5">
+                    <FileUp className="w-3.5 h-3.5" />
+                    Upload .pgn file
+                    <input
+                      type="file"
+                      accept=".pgn,.txt"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const input = e.currentTarget;
+                        const file = input.files?.[0];
+                        if (!file) return;
+                        try {
+                          setError(null);
+                          const content = await file.text();
+                          setTextInput(content);
+                          const multi = splitPgnGames(content);
+                          if (multi.length > 1) {
+                            setPgnGames(multi);
+                          }
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Unable to read PGN file.');
+                        } finally {
+                          input.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleLoadText}
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                  >
+                    Load PGN / FEN
+                  </button>
+                </div>
+              </>
+            )
           )}
 
           {(tab === 'chesscom' || tab === 'lichess') && (

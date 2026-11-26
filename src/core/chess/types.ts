@@ -38,6 +38,8 @@ export interface MoveNode {
   uci: string;
   fen: string;
   comment?: string;
+  nag?: string;
+  clock?: string;
   classification?: MoveClassification;
   winPctAfter?: number;
   winPctLoss?: number;

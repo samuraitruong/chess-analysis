@@ -7,6 +7,8 @@ import {
   deleteVariation,
   getMainLineIds,
   promoteVariation,
+  setNodeComment,
+  setNodeNag,
 } from '../core/chess/variationTree';
 import { EngineClient } from '../core/engine/engineClient';
 import {
@@ -21,9 +23,11 @@ import type { GameReviewSummary } from '../core/review/types';
 import { SAMPLE_GAMES } from '../services/sampleGames';
 import { playChessSound } from '../services/sound';
 import {
+  collectionStorage,
   evalCacheAdapter,
   gameStorage,
   settingsStorage,
+  type GameCollection,
   type SavedGameRecord,
 } from '../services/storage';
 
@@ -57,6 +61,10 @@ export interface AnalysisStoreState {
   botState: { active: boolean; humanSide: 'w' | 'b'; elo: number; thinking: boolean };
   autoPlaying: boolean;
   savedGames: SavedGameRecord[];
+  collections: GameCollection[];
+  currentCollectionId?: string;
+  hasUnsavedChanges: boolean;
+  lastSavedAt: number | null;
   lastError: string | null;
 
   initializeApp: () => Promise<void>;
@@ -64,7 +72,8 @@ export interface AnalysisStoreState {
     tree: VariationTree,
     source: SavedGameRecord['source'],
     existingReview?: GameReviewSummary,
-    existingId?: string
+    existingId?: string,
+    collectionId?: string
   ) => void;
   setMode: (mode: AnalysisMode) => void;
   flipBoard: () => void;
@@ -75,6 +84,8 @@ export interface AnalysisStoreState {
   cycleVariation: (delta: -1 | 1) => void;
   playBoardMove: (from: string, to: string, promotion?: string) => boolean;
   playPvLineMoves: (uciMoves: string[]) => void;
+  setMoveComment: (nodeId: string, comment: string) => void;
+  setMoveNag: (nodeId: string, nag?: string) => void;
   promoteNodeVariation: (nodeId: string) => void;
   deleteNodeVariation: (nodeId: string) => void;
   toggleEngine: () => void;
@@ -89,8 +100,17 @@ export interface AnalysisStoreState {
   stopBotGame: () => void;
   toggleAutoPlay: () => void;
   refreshSavedGames: () => Promise<void>;
+  saveCurrentGame: (collectionId?: string) => Promise<void>;
+  saveGamesBatch: (
+    items: Array<{ tree: VariationTree; source: SavedGameRecord['source'] }>,
+    collectionId?: string
+  ) => Promise<void>;
   loadSavedGame: (record: SavedGameRecord) => void;
   deleteSavedGame: (id: string) => Promise<void>;
+  createCollection: (name: string) => Promise<GameCollection | null>;
+  renameCollection: (id: string, name: string) => Promise<void>;
+  deleteCollection: (id: string) => Promise<void>;
+  assignGameToCollection: (gameId: string, collectionId?: string) => Promise<void>;
   clearError: () => void;
 }
 
@@ -210,10 +230,14 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       }
     };
 
-    const persistCurrentGame = async () => {
+    const persistCurrentGame = async (overrideCollectionId?: string | null) => {
       const s = get();
       const existing = s.savedGames.find((g) => g.id === s.gameId);
       const now = Date.now();
+      const nextCollectionId =
+        overrideCollectionId === null
+          ? undefined
+          : overrideCollectionId ?? s.currentCollectionId ?? existing?.collectionId;
       const record: SavedGameRecord = {
         id: s.gameId,
         createdAt: existing?.createdAt ?? now,
@@ -223,6 +247,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         black: s.tree.headers.Black ?? 'Black',
         result: s.tree.headers.Result ?? '*',
         opening: s.reviewSummary?.opening?.name ?? s.tree.headers.Opening ?? '',
+        collectionId: nextCollectionId,
         whiteAccuracy: s.reviewSummary?.white.accuracy,
         blackAccuracy: s.reviewSummary?.black.accuracy,
         tree: s.tree,
@@ -230,7 +255,16 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       };
       await gameStorage.save(record);
       const games = await gameStorage.list();
-      set({ savedGames: games });
+      const mergedGames =
+        games.length > 0
+          ? games
+          : [record, ...s.savedGames.filter((g) => g.id !== record.id)];
+      set({
+        savedGames: mergedGames,
+        currentCollectionId: nextCollectionId,
+        hasUnsavedChanges: false,
+        lastSavedAt: now,
+      });
     };
 
     const maybePlayBotMove = async () => {
@@ -309,14 +343,19 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       botState: { active: false, humanSide: 'w', elo: 1500, thinking: false },
       autoPlaying: false,
       savedGames: [],
+      collections: [],
+      currentCollectionId: undefined,
+      hasUnsavedChanges: false,
+      lastSavedAt: null,
       lastError: null,
 
       async initializeApp() {
-        const [savedSettings, games] = await Promise.all([
+        const [savedSettings, games, collections] = await Promise.all([
           settingsStorage.load(),
           gameStorage.list(),
+          collectionStorage.list(),
         ]);
-        set({ engineSettings: savedSettings, savedGames: games });
+        set({ engineSettings: savedSettings, savedGames: games, collections });
         try {
           const mode = await engine.init();
           await engine.configure({
@@ -334,7 +373,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         }
       },
 
-      loadTree(tree, source, existingReview, existingId) {
+      loadTree(tree, source, existingReview, existingId, collectionId) {
         liveAbort?.abort();
         reviewAbort?.abort();
         reviewAbort = null;
@@ -354,13 +393,21 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           autoPlaying: false,
           retryState: INITIAL_RETRY_STATE,
           botState: { active: false, humanSide: 'w', elo: 1500, thinking: false },
+          currentCollectionId: collectionId,
+          hasUnsavedChanges: false,
         });
-        void persistCurrentGame();
+        void persistCurrentGame(collectionId ?? null);
         void triggerLiveAnalysis();
       },
 
       setMode(mode) {
-        set({ mode, showBestPreview: false, autoPlaying: false, hoveredPvFirstUci: null });
+        set((s) => ({
+          mode,
+          showBestPreview: false,
+          autoPlaying: false,
+          hoveredPvFirstUci: null,
+          retryState: mode === 'review' ? s.retryState : INITIAL_RETRY_STATE,
+        }));
         if (mode === 'play') {
           liveAbort?.abort();
           liveAbort = null;
@@ -477,6 +524,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           currentNodeId: res.nodeId,
           showBestPreview: false,
           retryState: INITIAL_RETRY_STATE,
+          hasUnsavedChanges: true,
         });
 
         if (s.botState.active) {
@@ -497,8 +545,22 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           tree = res.tree;
           nodeId = res.nodeId;
         }
-        set({ tree, currentNodeId: nodeId, hoveredPvFirstUci: null });
+        set({ tree, currentNodeId: nodeId, hoveredPvFirstUci: null, hasUnsavedChanges: true });
         void triggerLiveAnalysis();
+      },
+
+      setMoveComment(nodeId, comment) {
+        set((s) => ({
+          tree: setNodeComment(s.tree, nodeId, comment),
+          hasUnsavedChanges: true,
+        }));
+      },
+
+      setMoveNag(nodeId, nag) {
+        set((s) => ({
+          tree: setNodeNag(s.tree, nodeId, nag),
+          hasUnsavedChanges: true,
+        }));
       },
 
       promoteNodeVariation(nodeId) {
@@ -696,18 +758,116 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       },
 
       async refreshSavedGames() {
+        const [games, collections] = await Promise.all([
+          gameStorage.list(),
+          collectionStorage.list(),
+        ]);
+        set({ savedGames: games, collections });
+      },
+
+      async saveCurrentGame(collectionId) {
+        await persistCurrentGame(collectionId === undefined ? undefined : collectionId || null);
+      },
+
+      async saveGamesBatch(items, collectionId) {
+        const now = Date.now();
+        const added: SavedGameRecord[] = [];
+        for (let i = 0; i < items.length; i++) {
+          const { tree, source } = items[i];
+          const record: SavedGameRecord = {
+            id: `game_${now.toString(36)}_${i.toString(36)}`,
+            createdAt: now + i,
+            updatedAt: now + i,
+            source,
+            white: tree.headers.White ?? 'White',
+            black: tree.headers.Black ?? 'Black',
+            result: tree.headers.Result ?? '*',
+            opening: tree.headers.Opening ?? '',
+            collectionId: collectionId || undefined,
+            tree,
+          };
+          await gameStorage.save(record);
+          added.push(record);
+        }
         const games = await gameStorage.list();
-        set({ savedGames: games });
+        set((s) => ({
+          savedGames: games.length > 0 ? games : [...added.reverse(), ...s.savedGames],
+        }));
       },
 
       loadSavedGame(record) {
-        get().loadTree(record.tree, record.source, record.reviewSummary, record.id);
+        get().loadTree(
+          record.tree,
+          record.source,
+          record.reviewSummary,
+          record.id,
+          record.collectionId
+        );
       },
 
       async deleteSavedGame(id) {
         await gameStorage.remove(id);
         const games = await gameStorage.list();
-        set({ savedGames: games });
+        set((s) => ({
+          savedGames: games.length > 0 ? games : s.savedGames.filter((g) => g.id !== id),
+        }));
+      },
+
+      async createCollection(name) {
+        const clean = name.trim();
+        if (!clean) return null;
+        const collection: GameCollection = {
+          id: `col_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          name: clean,
+          createdAt: Date.now(),
+        };
+        await collectionStorage.save(collection);
+        const list = await collectionStorage.list();
+        set((s) => ({
+          collections: list.length > 0 ? list : [...s.collections, collection],
+        }));
+        return collection;
+      },
+
+      async renameCollection(id, name) {
+        const clean = name.trim();
+        if (!clean) return;
+        const target = get().collections.find((c) => c.id === id);
+        if (!target) return;
+        const updated = { ...target, name: clean };
+        await collectionStorage.save(updated);
+        set((s) => ({
+          collections: s.collections.map((c) => (c.id === id ? updated : c)),
+        }));
+      },
+
+      async deleteCollection(id) {
+        await collectionStorage.remove(id);
+        const gamesToUpdate = get().savedGames.filter((g) => g.collectionId === id);
+        for (const game of gamesToUpdate) {
+          await gameStorage.save({ ...game, collectionId: undefined });
+        }
+        set((s) => ({
+          collections: s.collections.filter((c) => c.id !== id),
+          savedGames: s.savedGames.map((g) =>
+            g.collectionId === id ? { ...g, collectionId: undefined } : g
+          ),
+          currentCollectionId: s.currentCollectionId === id ? undefined : s.currentCollectionId,
+        }));
+      },
+
+      async assignGameToCollection(gameId, collectionId) {
+        const target = get().savedGames.find((g) => g.id === gameId);
+        const nextCol = collectionId || undefined;
+        if (target) {
+          await gameStorage.save({ ...target, collectionId: nextCol, updatedAt: Date.now() });
+        }
+        set((s) => ({
+          savedGames: s.savedGames.map((g) =>
+            g.id === gameId ? { ...g, collectionId: nextCol } : g
+          ),
+          currentCollectionId: s.gameId === gameId ? nextCol : s.currentCollectionId,
+        }));
       },
 
       clearError() {

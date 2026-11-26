@@ -65,7 +65,7 @@ describe('App workspace integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Load PGN \/ FEN/i }));
     expect(screen.getByText(/Invalid PGN/i)).toBeInTheDocument();
 
-    const textarea = screen.getByPlaceholderText('Paste PGN or FEN here...');
+    const textarea = screen.getByPlaceholderText('Paste single or multi-game PGN or FEN here...');
     fireEvent.change(textarea, {
       target: { value: '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1' },
     });
@@ -207,7 +207,9 @@ describe('App workspace integration', () => {
       await act(async () => {
         fireEvent.change(fileInput, { target: { files: [pgnFile] } });
       });
-      expect(screen.getByPlaceholderText('Paste PGN or FEN here...')).toHaveValue('1. d4 d5 2. c4');
+      expect(
+        screen.getByPlaceholderText('Paste single or multi-game PGN or FEN here...')
+      ).toHaveValue('1. d4 d5 2. c4');
       expect(fileInput.value).toBe('');
 
       fireEvent.click(screen.getByRole('button', { name: 'Chess.com' }));
@@ -234,5 +236,56 @@ describe('App workspace integration', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('supports multi-game PGN selector, move comment editor, and HistoryDrawer collections', async () => {
+    await act(async () => {
+      render(<App />);
+    });
+
+    // Multi-game PGN paste shows selector
+    fireEvent.click(screen.getByRole('button', { name: 'Import Game' }));
+    const textarea = screen.getByPlaceholderText('Paste single or multi-game PGN or FEN here...');
+    fireEvent.change(textarea, {
+      target: {
+        value: `[White "Player One"]
+[Black "Player Two"]
+[Result "1-0"]
+
+1. e4 e5 1-0
+
+[White "Player Three"]
+[Black "Player Four"]
+[Result "0-1"]
+
+1. d4 d5 0-1`,
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Load PGN / FEN' }));
+    expect(screen.getByText(/Found 2 games in PGN/i)).toBeInTheDocument();
+
+    // Select second game
+    await act(async () => {
+      fireEvent.click(screen.getByText(/#2 · Player Three/));
+    });
+    expect(screen.queryByRole('dialog', { name: 'Import or Setup Game' })).not.toBeInTheDocument();
+
+    // Step to 1. d4 and add move note + Save
+    fireEvent.click(screen.getByTitle('Next move (→)'));
+    const commentInput = screen.getByLabelText('Move comment');
+    fireEvent.change(commentInput, { target: { value: 'Solid Queen Pawn opening' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    });
+    expect(screen.getByText('Solid Queen Pawn opening')).toBeInTheDocument();
+
+    // Open HistoryDrawer and create a collection
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    const colInput = screen.getByLabelText('New collection name');
+    fireEvent.change(colInput, { target: { value: 'My Prep' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Create/i }));
+    });
+    expect(screen.getByRole('button', { name: /My Prep \(0\)/i })).toBeInTheDocument();
   });
 });

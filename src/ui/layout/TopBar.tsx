@@ -1,8 +1,8 @@
-import { Bot, Crown, FolderOpen, History, LineChart, Sparkles } from 'lucide-react';
+import { Bot, Check, Crown, FolderOpen, History, LineChart, Save, Sparkles } from 'lucide-react';
 import { useAnalysisStore, type AnalysisMode } from '../../state/useAnalysisStore';
 import { EngineSettingsPopover } from '../analysis/EngineSettingsPopover';
 
-/** Top navigation bar with brand badge, WASM thread indicator, mode switcher, and modal/drawer triggers. */
+/** Top navigation bar with brand badge, WASM thread indicator, mode switcher, save action, and modal/drawer triggers. */
 export function TopBar({
   onOpenImport,
   onOpenHistory,
@@ -14,6 +14,8 @@ export function TopBar({
   const setMode = useAnalysisStore((s) => s.setMode);
   const threadMode = useAnalysisStore((s) => s.threadMode);
   const engineStatus = useAnalysisStore((s) => s.engineStatus);
+  const hasUnsavedChanges = useAnalysisStore((s) => s.hasUnsavedChanges);
+  const saveCurrentGame = useAnalysisStore((s) => s.saveCurrentGame);
 
   const modes: Array<{ id: AnalysisMode; label: string; icon: typeof Sparkles }> = [
     { id: 'review', label: 'Game Review', icon: Sparkles },
@@ -72,12 +74,25 @@ export function TopBar({
       <div className="flex items-center gap-2">
         <button
           type="button"
+          aria-label="Save Game"
+          onClick={() => void saveCurrentGame()}
+          className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+            hasUnsavedChanges
+              ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40'
+              : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+          }`}
+        >
+          {hasUnsavedChanges ? <Save className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5 text-emerald-400" />}
+          <span className="hidden md:inline">{hasUnsavedChanges ? 'Save' : 'Saved'}</span>
+        </button>
+        <button
+          type="button"
           aria-label="Import Game"
           onClick={onOpenImport}
           className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
         >
           <FolderOpen className="w-3.5 h-3.5" />
-          Import Game
+          <span className="hidden sm:inline">Import Game</span>
         </button>
         <button
           type="button"

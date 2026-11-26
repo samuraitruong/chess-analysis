@@ -39,4 +39,17 @@ describe('VariationMoveList', () => {
     expect(screen.getByRole('button', { name: '2.Nf3' })).toBeInTheDocument();
     expect(screen.getByText('Sicilian Defense')).toBeInTheDocument();
   });
+
+  it('renders main-line comments, NAGs, and clock annotations', () => {
+    const tree = createTreeFromPgn(
+      '1. e4? { [%eval -0.5] } { Dubious opening choice. } { [%clk 0:59:10] } 1... e5'
+    );
+    const e4Id = tree.nodes[tree.rootId].childrenIds[0];
+    useAnalysisStore.setState({ tree, currentNodeId: e4Id });
+    render(<VariationMoveList />);
+
+    expect(screen.getByText('Dubious opening choice.')).toBeInTheDocument();
+    expect(screen.getByText('0:59:10')).toBeInTheDocument();
+    expect(screen.getByText('?')).toBeInTheDocument();
+  });
 });

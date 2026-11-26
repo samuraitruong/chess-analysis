@@ -108,6 +108,48 @@ export function appendOrFocusMove(
   };
 }
 
+/** Updates or clears the text comment on nodeId immutably. */
+export function setNodeComment(
+  tree: VariationTree,
+  nodeId: string,
+  comment: string
+): VariationTree {
+  const node = tree.nodes[nodeId];
+  if (!node) return tree;
+  const trimmed = comment.trim();
+  return {
+    ...tree,
+    nodes: {
+      ...tree.nodes,
+      [nodeId]: {
+        ...node,
+        comment: trimmed ? trimmed : undefined,
+      },
+    },
+  };
+}
+
+/** Updates or clears the NAG annotation symbol (e.g. '!', '?', '!!', '?!') on nodeId immutably. */
+export function setNodeNag(
+  tree: VariationTree,
+  nodeId: string,
+  nag?: string
+): VariationTree {
+  const node = tree.nodes[nodeId];
+  if (!node) return tree;
+  const clean = nag?.trim();
+  return {
+    ...tree,
+    nodes: {
+      ...tree.nodes,
+      [nodeId]: {
+        ...node,
+        nag: clean ? clean : undefined,
+      },
+    },
+  };
+}
+
 /** Moves nodeId to index 0 of its parent's children, making it the primary continuation. */
 export function promoteVariation(tree: VariationTree, nodeId: string): VariationTree {
   const node = tree.nodes[nodeId];
@@ -208,9 +250,16 @@ function serializeLine(tree: VariationTree, nodeId: string, forceMoveNumber: boo
         : needNum
           ? `${current.moveNumber}... `
           : '';
-    let token = `${prefix}${current.san}`;
+    let token = `${prefix}${current.san}${current.nag ?? ''}`;
+    const commentParts: string[] = [];
+    if (current.clock) {
+      commentParts.push(`[%clk ${current.clock}]`);
+    }
     if (current.comment) {
-      token += ` {${current.comment.replace(/[{}]/g, '')}}`;
+      commentParts.push(current.comment.replace(/[{}]/g, ''));
+    }
+    if (commentParts.length > 0) {
+      token += ` {${commentParts.join(' ')}}`;
     }
     parts.push(token);
 

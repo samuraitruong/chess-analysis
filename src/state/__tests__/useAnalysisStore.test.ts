@@ -709,4 +709,42 @@ describe('useAnalysisStore', () => {
     await secondReview;
     expect(store.getState().reviewProgress.running).toBe(false);
   });
+
+  it('supports move annotations, explicit save, batch save, and collection management', async () => {
+    const engine = createMockEngine();
+    const store = createAnalysisStore({ engine: engine as never });
+    vi.spyOn(gameStorage, 'save').mockResolvedValue(undefined);
+    vi.spyOn(gameStorage, 'list').mockResolvedValue([]);
+
+    store.getState().loadTree(createTreeFromPgn('1. e4 e5'), 'pgn', undefined, 'g_annot');
+    store.getState().stepMove(1);
+    const e4Id = store.getState().currentNodeId;
+
+    store.getState().setMoveComment(e4Id, 'Best by test');
+    store.getState().setMoveNag(e4Id, '!');
+    expect(store.getState().hasUnsavedChanges).toBe(true);
+    expect(store.getState().tree.nodes[e4Id].comment).toBe('Best by test');
+    expect(store.getState().tree.nodes[e4Id].nag).toBe('!');
+
+    const col = await store.getState().createCollection('Tournament Prep');
+    expect(col).not.toBeNull();
+    expect(store.getState().collections).toHaveLength(1);
+
+    await store.getState().saveCurrentGame(col!.id);
+    expect(store.getState().hasUnsavedChanges).toBe(false);
+    expect(store.getState().currentCollectionId).toBe(col!.id);
+
+    await store.getState().saveGamesBatch(
+      [
+        { tree: createTreeFromPgn('1. d4 d5'), source: 'pgn' },
+        { tree: createTreeFromPgn('1. c4 e5'), source: 'pgn' },
+      ],
+      col!.id
+    );
+    expect(store.getState().savedGames.length).toBeGreaterThanOrEqual(2);
+
+    await store.getState().deleteCollection(col!.id);
+    expect(store.getState().collections).toHaveLength(0);
+    expect(store.getState().currentCollectionId).toBeUndefined();
+  });
 });
