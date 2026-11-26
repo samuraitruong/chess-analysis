@@ -564,6 +564,8 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         if (!get().tree.nodes[nodeId]) return;
         set({
           currentNodeId: nodeId,
+          liveEval: null,
+          threatEval: null,
           showBestPreview: false,
           hoveredPvFirstUci: null,
           retryState: INITIAL_RETRY_STATE,
@@ -654,7 +656,10 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         set({
           tree: res.tree,
           currentNodeId: res.nodeId,
+          liveEval: null,
+          threatEval: null,
           showBestPreview: false,
+          hoveredPvFirstUci: null,
           retryState: INITIAL_RETRY_STATE,
           hasUnsavedChanges: true,
         });
@@ -677,7 +682,14 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           tree = res.tree;
           nodeId = res.nodeId;
         }
-        set({ tree, currentNodeId: nodeId, hoveredPvFirstUci: null, hasUnsavedChanges: true });
+        set({
+          tree,
+          currentNodeId: nodeId,
+          liveEval: null,
+          threatEval: null,
+          hoveredPvFirstUci: null,
+          hasUnsavedChanges: true,
+        });
         void triggerLiveAnalysis();
       },
 

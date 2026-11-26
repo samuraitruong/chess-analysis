@@ -85,22 +85,27 @@ export function AnalysisBoard() {
   const arrows: Arrow[] = useMemo(() => {
     if (mode === 'play') return [];
     const result: Arrow[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (arrow: Arrow | null) => {
+      if (!arrow) return;
+      const key = `${arrow.startSquare}-${arrow.endSquare}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      result.push(arrow);
+    };
 
     if (showBestPreview && reviewSummary) {
       const rev = currentReview ?? reviewSummary.moves.find((m) => m.nodeId === currentNode.id);
-      const bestArrow = rev?.bestUci ? uciToArrow(rev.bestUci, 'rgba(16, 185, 129, 0.92)') : null;
-      if (bestArrow) result.push(bestArrow);
+      pushUnique(rev?.bestUci ? uciToArrow(rev.bestUci, 'rgba(16, 185, 129, 0.92)') : null);
     }
 
     if (hoveredPvFirstUci) {
-      const hoverArrow = uciToArrow(hoveredPvFirstUci, 'rgba(250, 204, 21, 0.9)');
-      if (hoverArrow) result.push(hoverArrow);
+      pushUnique(uciToArrow(hoveredPvFirstUci, 'rgba(250, 204, 21, 0.9)'));
     } else if (engineSettings.showArrows && currentLiveEval) {
       const count = Math.min(engineSettings.visibleArrowCount, currentLiveEval.lines.length);
       for (let i = 0; i < count; i++) {
         const uci = currentLiveEval.lines[i]?.uciMoves[0];
-        const arrow = uci ? uciToArrow(uci, ARROW_PALETTE[i] ?? ARROW_PALETTE[4]) : null;
-        if (arrow) result.push(arrow);
+        pushUnique(uci ? uciToArrow(uci, ARROW_PALETTE[i] ?? ARROW_PALETTE[4]) : null);
       }
     }
 
@@ -109,11 +114,9 @@ export function AnalysisBoard() {
       currentThreatEval?.lines[0]?.uciMoves[0] &&
       mode === 'analysis'
     ) {
-      const threatArrow = uciToArrow(
-        currentThreatEval.lines[0].uciMoves[0],
-        'rgba(244, 63, 94, 0.78)'
+      pushUnique(
+        uciToArrow(currentThreatEval.lines[0].uciMoves[0], 'rgba(244, 63, 94, 0.78)')
       );
-      if (threatArrow) result.push(threatArrow);
     }
 
     return result;

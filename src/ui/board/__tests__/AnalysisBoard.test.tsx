@@ -240,4 +240,29 @@ describe('AnalysisBoard', () => {
     expect(latestChessboardOptions?.arrows).toEqual([]);
     expect(latestChessboardOptions?.clearArrowsOnPositionChange).toBe(true);
   });
+
+  it('deduplicates arrows sharing the same startSquare and endSquare', () => {
+    const tree = createTreeFromFen();
+    const startFen = tree.nodes[tree.rootId].fen;
+    const dupEval = makeEval(startFen, 35, 54, 'd2d4');
+    dupEval.lines.push({ ...dupEval.lines[0], multipv: 2, uciMoves: ['d2d4', 'd7d5'] });
+
+    useAnalysisStore.setState({
+      tree,
+      currentNodeId: tree.rootId,
+      mode: 'analysis',
+      hoveredPvFirstUci: null,
+      showBestPreview: false,
+      liveEval: dupEval,
+      threatEval: makeEval(startFen, -40, 45, 'd2d4'),
+      engineSettings: { ...DEFAULT_ENGINE_SETTINGS, showThreat: true },
+    });
+
+    render(<AnalysisBoard />);
+    expect(latestChessboardOptions?.arrows).toHaveLength(1);
+    expect(latestChessboardOptions?.arrows?.[0]).toMatchObject({
+      startSquare: 'd2',
+      endSquare: 'd4',
+    });
+  });
 });
