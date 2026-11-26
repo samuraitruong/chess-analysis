@@ -247,11 +247,25 @@ export function AnalysisBoard() {
   );
 }
 
+function groupCapturedPieces(pieces: string[]): { piece: string; count: number }[] {
+  const groups: { piece: string; count: number }[] = [];
+  for (const piece of pieces) {
+    const prev = groups[groups.length - 1];
+    if (prev && prev.piece === piece) {
+      prev.count += 1;
+    } else {
+      groups.push({ piece, count: 1 });
+    }
+  }
+  return groups;
+}
+
 function PlayerBar({
   player,
 }: {
   player: { name: string; elo?: string; captured: string[]; adv: number };
 }) {
+  const groups = groupCapturedPieces(player.captured);
   return (
     <div className="flex items-center justify-between px-2 py-1 text-sm">
       <div className="flex items-center gap-2 min-w-0">
@@ -260,12 +274,28 @@ function PlayerBar({
           <span className="text-xs text-slate-400 tabular-nums">({player.elo})</span>
         )}
       </div>
-      <div className="flex items-center gap-1.5 text-slate-300 text-xs">
-        <span className="tracking-tighter opacity-85">
-          {player.captured.map((p) => PIECE_UNICODE[p] ?? p).join('')}
-        </span>
+      <div className="flex items-center gap-2 text-slate-200">
+        {groups.length > 0 && (
+          <div className="flex items-center gap-1.5" aria-label="Captured material">
+            {groups.map((group) => (
+              <span
+                key={group.piece}
+                className="inline-flex items-center -space-x-2"
+              >
+                {Array.from({ length: group.count }).map((_, idx) => (
+                  <span
+                    key={`${group.piece}_${idx}`}
+                    className="text-base sm:text-lg leading-none opacity-90 drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)]"
+                  >
+                    {PIECE_UNICODE[group.piece] ?? group.piece}
+                  </span>
+                ))}
+              </span>
+            ))}
+          </div>
+        )}
         {player.adv > 0 && (
-          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold tabular-nums">
+          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-xs text-slate-200 font-semibold tabular-nums">
             +{player.adv}
           </span>
         )}
