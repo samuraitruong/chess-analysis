@@ -1,16 +1,32 @@
 import { Eye, Play, RotateCcw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { computeLineFens } from '../../core/chess/variationTree';
 import { CLASSIFICATION_META } from '../../core/review/accuracyAndElo';
 import type { MoveReview } from '../../core/review/types';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
+import { MiniBoardPopover, type MoveHoverPreview } from '../board/MiniBoardPopover';
 
-/** Shows per-move coach commentary, interactive best-move line, arrow preview, and Retry Mistake drill UI. */
+/** Shows per-move coach commentary, friendly SAN best-move line with hover miniboard, auto-play View Line, and Retry drill. */
 export function CoachCard({ review }: { review: MoveReview | null }) {
+  const tree = useAnalysisStore((s) => s.tree);
   const retryState = useAnalysisStore((s) => s.retryState);
   const startRetryMistake = useAnalysisStore((s) => s.startRetryMistake);
   const clearRetry = useAnalysisStore((s) => s.clearRetry);
   const showBestPreview = useAnalysisStore((s) => s.showBestPreview);
   const setShowBestPreview = useAnalysisStore((s) => s.setShowBestPreview);
   const playBestLineFromNode = useAnalysisStore((s) => s.playBestLineFromNode);
+
+  const [hoverPreview, setHoverPreview] = useState<MoveHoverPreview | null>(null);
+
+  const parentFen = review
+    ? (tree.nodes[tree.nodes[review.nodeId]?.parentId ?? '']?.fen ?? null)
+    : null;
+  const bestLineUci = review?.bestLineUci ?? (review?.bestUci ? [review.bestUci] : []);
+
+  const bestLinePreviews = useMemo(() => {
+    if (!parentFen || bestLineUci.length === 0) return [];
+    return computeLineFens(parentFen, bestLineUci);
+  }, [parentFen, bestLineUci]);
 
   if (retryState.active) {
     return (
@@ -50,8 +66,7 @@ export function CoachCard({ review }: { review: MoveReview | null }) {
 
   const meta = CLASSIFICATION_META[review.classification];
   const isWeak = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(review.classification);
-  const bestLineSan = review.bestLineSan ?? (review.bestSan ? [review.bestSan] : []);
-  const bestLineUci = review.bestLineUci ?? (review.bestUci ? [review.bestUci] : []);
+  const fallbackSan = review.bestLineSan ?? (review.bestSan ? [review.bestSan] : []);
 
   return (
     <div className="bg-[#171A21] border border-slate-800 rounded-xl p-3 space-y-2.5">
@@ -72,35 +87,65 @@ export function CoachCard({ review }: { review: MoveReview | null }) {
 
       <p className="text-xs leading-relaxed text-slate-300">{review.coachText}</p>
 
-      {bestLineSan.length > 0 && bestLineUci.length > 0 && (
+      {(bestLinePreviews.length > 0 || fallbackSan.length > 0) && bestLineUci.length > 0 && (
         <div className="rounded-lg bg-[#111318] border border-slate-800 px-2.5 py-2 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-emerald-400">Best Move Line</span>
             <button
               type="button"
-              onClick={() => playBestLineFromNode(review.nodeId, bestLineUci)}
+              onClick={() => playBestLineFromNode(review.nodeId, bestLineUci, 6, true)}
               className="px-2 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 font-semibold inline-flex items-center gap-1"
-              title="Play best line on board as variation"
+              title="Auto-play best line on board"
             >
               <Play className="w-3 h-3" />
               View Line
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-1 text-xs">
-            {bestLineSan.map((san, idx) => (
-              <button
-                key={`${review.nodeId}_best_${idx}`}
-                type="button"
-                onClick={() => playBestLineFromNode(review.nodeId, bestLineUci, idx + 1)}
-                className={`px-1.5 py-0.5 rounded transition-colors ${
-                  idx === 0
-                    ? 'bg-slate-800 text-emerald-300 font-semibold hover:bg-slate-700'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-emerald-300'
-                }`}
-              >
-                {san}
-              </button>
-            ))}
+            {bestLinePreviews.length > 0
+              ? bestLinePreviews.map((step, idx) => {
+                  const prefix =
+                    step.turn === 'w'
+                      ? `${step.moveNumber}. `
+                      : idx === 0
+                        ? `${step.moveNumber}... `
+                        : '';
+                  const label = `${step.moveNumber}${step.turn === 'w' ? '.' : '...'} ${step.san}`;
+                  return (
+                    <button
+                      key={`${review.nodeId}_best_${idx}`}
+                      type="button"
+                      onMouseEnter={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        setHoverPreview({ fen: step.fen, label, rect: r });
+                      }}
+                      onMouseLeave={() => setHoverPreview(null)}
+                      onClick={() => playBestLineFromNode(review.nodeId, bestLineUci, idx + 1, false)}
+                      className={`px-1.5 py-0.5 rounded transition-colors ${
+                        idx === 0
+                          ? 'bg-slate-800 text-emerald-300 font-semibold hover:bg-slate-700'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-emerald-300'
+                      }`}
+                    >
+                      {prefix}
+                      {step.san}
+                    </button>
+                  );
+                })
+              : fallbackSan.map((san, idx) => (
+                  <button
+                    key={`${review.nodeId}_best_${idx}`}
+                    type="button"
+                    onClick={() => playBestLineFromNode(review.nodeId, bestLineUci, idx + 1, false)}
+                    className={`px-1.5 py-0.5 rounded transition-colors ${
+                      idx === 0
+                        ? 'bg-slate-800 text-emerald-300 font-semibold hover:bg-slate-700'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-emerald-300'
+                    }`}
+                  >
+                    {san}
+                  </button>
+                ))}
           </div>
         </div>
       )}
@@ -125,6 +170,8 @@ export function CoachCard({ review }: { review: MoveReview | null }) {
           </button>
         </div>
       )}
+
+      <MiniBoardPopover preview={hoverPreview} />
     </div>
   );
 }

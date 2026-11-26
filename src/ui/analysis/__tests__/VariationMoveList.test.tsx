@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTreeFromPgn } from '../../../core/chess/pgnImport';
 import { appendOrFocusMove } from '../../../core/chess/variationTree';
@@ -51,5 +51,18 @@ describe('VariationMoveList', () => {
     expect(screen.getByText('Dubious opening choice.')).toBeInTheDocument();
     expect(screen.getByText('0:59:10')).toBeInTheDocument();
     expect(screen.getByText('?')).toBeInTheDocument();
+  });
+
+  it('shows mini-board popover when hovering a move', () => {
+    const tree = createTreeFromPgn('1. e4 e5');
+    const e4Id = tree.nodes[tree.rootId].childrenIds[0];
+    useAnalysisStore.setState({ tree, currentNodeId: e4Id });
+    render(<VariationMoveList />);
+
+    const e5Btn = screen.getByRole('button', { name: 'e5' });
+    fireEvent.mouseEnter(e5Btn);
+    expect(screen.getByRole('tooltip', { name: 'Position after 1... e5' })).toBeInTheDocument();
+    fireEvent.mouseLeave(e5Btn);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 });

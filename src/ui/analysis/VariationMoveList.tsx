@@ -1,17 +1,20 @@
 import { ArrowUpCircle, Clock, Trash2 } from 'lucide-react';
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import type { MoveNode } from '../../core/chess/types';
 import { getMainLineIds } from '../../core/chess/variationTree';
 import { CLASSIFICATION_META } from '../../core/review/accuracyAndElo';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
+import { MiniBoardPopover, type MoveHoverPreview } from '../board/MiniBoardPopover';
 
-/** Interactive variation-tree move list supporting main line, comments, NAGs, clocks, sidelines, promotion, and deletion. */
+/** Interactive variation-tree move list supporting main line, comments, NAGs, clocks, sidelines, hover miniboard, promotion, and deletion. */
 export function VariationMoveList() {
   const tree = useAnalysisStore((s) => s.tree);
   const currentNodeId = useAnalysisStore((s) => s.currentNodeId);
   const goToNode = useAnalysisStore((s) => s.goToNode);
   const promoteNodeVariation = useAnalysisStore((s) => s.promoteNodeVariation);
   const deleteNodeVariation = useAnalysisStore((s) => s.deleteNodeVariation);
+
+  const [hoverPreview, setHoverPreview] = useState<MoveHoverPreview | null>(null);
 
   const mainIds = getMainLineIds(tree).slice(1); // skip root
   const rows: Array<{ moveNumber: number; whiteId?: string; blackId?: string }> = [];
@@ -41,6 +44,15 @@ export function VariationMoveList() {
     return (
       <button
         type="button"
+        onMouseEnter={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setHoverPreview({
+            fen: node.fen,
+            label: `${node.moveNumber}${node.turn === 'w' ? '.' : '...'} ${node.san}${node.nag ?? ''}`,
+            rect: r,
+          });
+        }}
+        onMouseLeave={() => setHoverPreview(null)}
         onClick={() => goToNode(nodeId)}
         className={`w-full text-left px-2 py-1 rounded text-xs font-medium flex items-center justify-between gap-1 transition-colors ${
           isActive
@@ -143,6 +155,15 @@ export function VariationMoveList() {
                   <Fragment key={cid}>
                     <button
                       type="button"
+                      onMouseEnter={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        setHoverPreview({
+                          fen: cn.fen,
+                          label: `${cn.moveNumber}${cn.turn === 'w' ? '.' : '...'} ${cn.san}${cn.nag ?? ''}`,
+                          rect: r,
+                        });
+                      }}
+                      onMouseLeave={() => setHoverPreview(null)}
                       onClick={() => goToNode(cid)}
                       className={`px-1 rounded ${
                         cid === currentNodeId
@@ -206,6 +227,7 @@ export function VariationMoveList() {
           ))}
         </div>
       )}
+      <MiniBoardPopover preview={hoverPreview} />
     </div>
   );
 }

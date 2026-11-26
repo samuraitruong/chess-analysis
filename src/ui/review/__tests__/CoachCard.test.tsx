@@ -46,14 +46,32 @@ describe('CoachCard', () => {
     render(<CoachCard review={review} />);
 
     expect(screen.getByText('Best Move Line')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Nf3' })).toBeInTheDocument();
+    const nf3Btn = screen.getByRole('button', { name: '2. Nf3' });
+    expect(nf3Btn).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Nc6' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Bb5' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '3. Bb5' })).toBeInTheDocument();
+
+    fireEvent.mouseEnter(nf3Btn);
+    expect(screen.getByRole('tooltip', { name: 'Position after 2. Nf3' })).toBeInTheDocument();
+    fireEvent.mouseLeave(nf3Btn);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /View Line/i }));
 
-    const nextState = useAnalysisStore.getState();
-    const activeNode = nextState.tree.nodes[nextState.currentNodeId];
-    expect(activeNode.san).toBe('Bb5');
+    let nextState = useAnalysisStore.getState();
+    expect(nextState.tree.nodes[nextState.currentNodeId].san).toBe('Nf3');
+    expect(nextState.autoPlaying).toBe(true);
+    expect(nextState.autoPlayQueue).toHaveLength(2);
+
+    nextState.stepMove(1);
+    nextState = useAnalysisStore.getState();
+    expect(nextState.tree.nodes[nextState.currentNodeId].san).toBe('Nc6');
+    expect(nextState.autoPlaying).toBe(true);
+
+    nextState.stepMove(1);
+    nextState = useAnalysisStore.getState();
+    expect(nextState.tree.nodes[nextState.currentNodeId].san).toBe('Bb5');
+    expect(nextState.autoPlaying).toBe(false);
+    expect(nextState.autoPlayQueue).toHaveLength(0);
   });
 });

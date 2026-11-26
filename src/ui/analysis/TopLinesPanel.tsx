@@ -1,7 +1,10 @@
 import { Cpu, Power } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { computeLineFens } from '../../core/chess/variationTree';
 import type { EngineEvaluation } from '../../core/engine/types';
 import { formatEvalDisplay } from '../../core/review/winProbability';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
+import { MiniBoardPopover, type MoveHoverPreview } from '../board/MiniBoardPopover';
 
 interface TopLinesPanelViewProps {
   evaluation: EngineEvaluation | null;
@@ -11,7 +14,7 @@ interface TopLinesPanelViewProps {
   onHoverFirstUci: (uci: string | null) => void;
 }
 
-/** Presentational view of Stockfish MultiPV lines with clickable SAN moves and hover arrow preview. */
+/** Presentational Top-N Stockfish MultiPV lines panel with SAN move previews and miniboard hover. */
 export function TopLinesPanelView({
   evaluation,
   engineEnabled,
@@ -19,9 +22,19 @@ export function TopLinesPanelView({
   onPlayLine,
   onHoverFirstUci,
 }: TopLinesPanelViewProps) {
+  const [hoverPreview, setHoverPreview] = useState<MoveHoverPreview | null>(null);
+
   const npsK = evaluation?.lines[0]?.nps
     ? `${Math.round(evaluation.lines[0].nps / 1000)}k nps`
     : '';
+
+  const linesWithFens = useMemo(() => {
+    if (!evaluation) return [];
+    return evaluation.lines.map((line) => ({
+      line,
+      steps: computeLineFens(evaluation.fen, line.uciMoves.slice(0, 8)),
+    }));
+  }, [evaluation]);
 
   return (
     <div className="bg-[#171A21] border border-slate-800 rounded-xl overflow-hidden">
@@ -61,14 +74,17 @@ export function TopLinesPanelView({
         ) : !evaluation || evaluation.lines.length === 0 ? (
           <div className="p-3 text-xs text-slate-400">Calculating top lines...</div>
         ) : (
-          evaluation.lines.map((line) => {
+          linesWithFens.map(({ line, steps }) => {
             const label = formatEvalDisplay(line.scoreType, line.score);
             const positive = line.score >= 0;
             return (
               <div
                 key={line.multipv}
                 onMouseEnter={() => onHoverFirstUci(line.uciMoves[0] ?? null)}
-                onMouseLeave={() => onHoverFirstUci(null)}
+                onMouseLeave={() => {
+                  onHoverFirstUci(null);
+                  setHoverPreview(null);
+                }}
                 className="flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-slate-800/40 transition-colors"
               >
                 <span
@@ -79,29 +95,53 @@ export function TopLinesPanelView({
                   {label}
                 </span>
                 <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap py-0.5">
-                  {line.sanMoves.slice(0, 8).map((san, idx) => (
-                    <button
-                      key={`${line.multipv}_${idx}`}
-                      type="button"
-                      onClick={() => onPlayLine(line.uciMoves.slice(0, idx + 1))}
-                      className={`hover:text-emerald-400 transition-colors ${
-                        idx === 0 ? 'font-semibold text-slate-100' : 'text-slate-300'
-                      }`}
-                    >
-                      {san}
-                    </button>
-                  ))}
+                  {steps.length > 0
+                    ? steps.map((step, idx) => (
+                        <button
+                          key={`${line.multipv}_${idx}`}
+                          type="button"
+                          onMouseEnter={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setHoverPreview({
+                              fen: step.fen,
+                              label: `${step.moveNumber}${step.turn === 'w' ? '.' : '...'} ${step.san}`,
+                              rect: r,
+                            });
+                          }}
+                          onMouseLeave={() => setHoverPreview(null)}
+                          onClick={() => onPlayLine(line.uciMoves.slice(0, idx + 1))}
+                          className={`hover:text-emerald-400 transition-colors ${
+                            idx === 0 ? 'font-semibold text-slate-100' : 'text-slate-300'
+                          }`}
+                        >
+                          {step.san}
+                        </button>
+                      ))
+                    : line.sanMoves.slice(0, 8).map((san, idx) => (
+                        <button
+                          key={`${line.multipv}_${idx}`}
+                          type="button"
+                          onClick={() => onPlayLine(line.uciMoves.slice(0, idx + 1))}
+                          className={`hover:text-emerald-400 transition-colors ${
+                            idx === 0 ? 'font-semibold text-slate-100' : 'text-slate-300'
+                          }`}
+                        >
+                          {san}
+                        </button>
+                      ))}
                 </div>
               </div>
             );
           })
         )}
       </div>
+
+      <MiniBoardPopover preview={hoverPreview} />
     </div>
   );
 }
 
-/** Store-connected Top 5 MultiPV engine evaluation panel. */
+/** Store-connected Top-N Stockfish lines panel for Analysis mode. */
 export function TopLinesPanel() {
   const liveEval = useAnalysisStore((s) => s.liveEval);
   const engineEnabled = useAnalysisStore((s) => s.engineEnabled);

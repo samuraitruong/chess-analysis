@@ -301,6 +301,41 @@ export function exportTreeToPgn(tree: VariationTree): string {
   return headerLines.length > 0 ? `${headerLines.join('\n')}\n\n${body}` : body;
 }
 
+export interface LineMovePreview {
+  uci: string;
+  san: string;
+  fen: string;
+  moveNumber: number;
+  turn: 'w' | 'b';
+}
+
+/** Computes SAN, move number, turn, and resulting FEN for each UCI move in a line starting from `startFen`. */
+export function computeLineFens(startFen: string, uciMoves: string[]): LineMovePreview[] {
+  const result: LineMovePreview[] = [];
+  try {
+    const chess = new Chess(startFen);
+    for (const uci of uciMoves) {
+      if (uci.length < 4) break;
+      const moveNumber = chess.moveNumber();
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = uci.length > 4 ? uci[4] : undefined;
+      const moved = chess.move({ from, to, promotion });
+      if (!moved) break;
+      result.push({
+        uci,
+        san: moved.san,
+        fen: chess.fen(),
+        moveNumber,
+        turn: moved.color,
+      });
+    }
+  } catch {
+    return result;
+  }
+  return result;
+}
+
 const STARTING_COUNTS: Record<string, number> = {
   q: 1,
   r: 2,
