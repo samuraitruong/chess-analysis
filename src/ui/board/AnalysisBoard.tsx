@@ -1,5 +1,5 @@
 import { Chess, type Square } from 'chess.js';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Chessboard, type Arrow, type ChessboardOptions } from 'react-chessboard';
 import { computeMaterialSummary } from '../../core/chess/variationTree';
 import { formatEvalDisplay } from '../../core/review/winProbability';
@@ -60,7 +60,19 @@ export function AnalysisBoard() {
   const theme = BOARD_THEMES[engineSettings.boardTheme];
   const material = useMemo(() => computeMaterialSummary(fen), [fen]);
 
-  const topLine = liveEval?.lines[0];
+  useEffect(() => {
+    setPendingPromo(null);
+  }, [fen]);
+
+  const currentLiveEval = liveEval?.fen === fen ? liveEval : null;
+  const currentThreatEval =
+    threatEval && threatEval.fen.split(' ')[0] === fen.split(' ')[0] ? threatEval : null;
+  const currentReview =
+    mode === 'review' && reviewSummary
+      ? reviewSummary.moves.find((m) => m.nodeId === currentNode.id)
+      : undefined;
+
+  const topLine = currentLiveEval?.lines[0];
   const winPct =
     currentNode.winPctAfter !== undefined && mode === 'review'
       ? currentNode.winPctAfter
@@ -68,13 +80,13 @@ export function AnalysisBoard() {
 
   const scoreLabel = topLine
     ? formatEvalDisplay(topLine.scoreType, topLine.score)
-    : '0.0';
+    : (currentReview?.evalAfterDisplay ?? '0.0');
 
   const arrows: Arrow[] = useMemo(() => {
     const result: Arrow[] = [];
 
     if (showBestPreview && reviewSummary) {
-      const rev = reviewSummary.moves.find((m) => m.nodeId === currentNode.id);
+      const rev = currentReview ?? reviewSummary.moves.find((m) => m.nodeId === currentNode.id);
       const bestArrow = rev?.bestUci ? uciToArrow(rev.bestUci, 'rgba(16, 185, 129, 0.92)') : null;
       if (bestArrow) result.push(bestArrow);
     }
@@ -82,17 +94,24 @@ export function AnalysisBoard() {
     if (hoveredPvFirstUci) {
       const hoverArrow = uciToArrow(hoveredPvFirstUci, 'rgba(250, 204, 21, 0.9)');
       if (hoverArrow) result.push(hoverArrow);
-    } else if (engineSettings.showArrows && liveEval && mode !== 'play') {
-      const count = Math.min(engineSettings.visibleArrowCount, liveEval.lines.length);
+    } else if (engineSettings.showArrows && currentLiveEval && mode !== 'play') {
+      const count = Math.min(engineSettings.visibleArrowCount, currentLiveEval.lines.length);
       for (let i = 0; i < count; i++) {
-        const uci = liveEval.lines[i]?.uciMoves[0];
+        const uci = currentLiveEval.lines[i]?.uciMoves[0];
         const arrow = uci ? uciToArrow(uci, ARROW_PALETTE[i] ?? ARROW_PALETTE[4]) : null;
         if (arrow) result.push(arrow);
       }
     }
 
-    if (engineSettings.showThreat && threatEval?.lines[0]?.uciMoves[0] && mode === 'analysis') {
-      const threatArrow = uciToArrow(threatEval.lines[0].uciMoves[0], 'rgba(244, 63, 94, 0.78)');
+    if (
+      engineSettings.showThreat &&
+      currentThreatEval?.lines[0]?.uciMoves[0] &&
+      mode === 'analysis'
+    ) {
+      const threatArrow = uciToArrow(
+        currentThreatEval.lines[0].uciMoves[0],
+        'rgba(244, 63, 94, 0.78)'
+      );
       if (threatArrow) result.push(threatArrow);
     }
 
@@ -100,13 +119,14 @@ export function AnalysisBoard() {
   }, [
     showBestPreview,
     reviewSummary,
+    currentReview,
     currentNode.id,
     hoveredPvFirstUci,
     engineSettings.showArrows,
     engineSettings.visibleArrowCount,
     engineSettings.showThreat,
-    liveEval,
-    threatEval,
+    currentLiveEval,
+    currentThreatEval,
     mode,
   ]);
 

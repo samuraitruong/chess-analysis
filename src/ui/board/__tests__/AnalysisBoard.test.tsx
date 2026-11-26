@@ -1,0 +1,197 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import type { ChessboardOptions } from 'react-chessboard';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTreeFromFen, appendOrFocusMove } from '../../../core/chess/variationTree';
+import { DEFAULT_ENGINE_SETTINGS, type EngineEvaluation } from '../../../core/engine/types';
+import { emptyClassificationCounts } from '../../../core/review/accuracyAndElo';
+import type { GameReviewSummary } from '../../../core/review/types';
+import { useAnalysisStore } from '../../../state/useAnalysisStore';
+import { AnalysisBoard } from '../AnalysisBoard';
+
+let latestChessboardOptions: ChessboardOptions | undefined;
+
+vi.mock('react-chessboard', () => ({
+  Chessboard: ({ options }: { options: ChessboardOptions }) => {
+    latestChessboardOptions = options;
+    return <div data-testid="mock-chessboard" data-position={String(options.position ?? '')} />;
+  },
+}));
+
+function makeEval(fen: string, scoreCp: number, winPct: number, uci: string): EngineEvaluation {
+  return {
+    fen,
+    targetDepth: 18,
+    currentDepth: 18,
+    multiPv: 5,
+    lines: [
+      {
+        multipv: 1,
+        depth: 18,
+        scoreType: 'cp',
+        score: scoreCp,
+        winPct,
+        nodes: 1000,
+        nps: 10000,
+        uciMoves: [uci],
+        sanMoves: [uci],
+      },
+    ],
+    bestMoveUci: uci,
+    ponderUci: null,
+    isComplete: true,
+    timestamp: Date.now(),
+  };
+}
+
+const initialSnapshot = useAnalysisStore.getState();
+
+afterEach(() => {
+  cleanup();
+  latestChessboardOptions = undefined;
+  useAnalysisStore.setState(initialSnapshot, true);
+});
+
+describe('AnalysisBoard', () => {
+  it('ignores stale liveEval and stale threatEval whose FEN does not match the current board', () => {
+    const base = createTreeFromFen();
+    const afterE4 = appendOrFocusMove(base, base.rootId, 'e4')!;
+    const currentFen = afterE4.tree.nodes[afterE4.nodeId].fen;
+    const staleFen = base.nodes[base.rootId].fen;
+
+    useAnalysisStore.setState({
+      tree: afterE4.tree,
+      currentNodeId: afterE4.nodeId,
+      mode: 'analysis',
+      engineSettings: { ...DEFAULT_ENGINE_SETTINGS, showArrows: true, showThreat: true },
+      liveEval: makeEval(staleFen, 190, 72, 'd2d4'),
+      threatEval: makeEval(staleFen, -150, 35, 'c7c5'),
+      hoveredPvFirstUci: null,
+      showBestPreview: false,
+      reviewSummary: null,
+    });
+
+    const { rerender } = render(<AnalysisBoard />);
+    expect(screen.getByText('0.0')).toBeInTheDocument();
+    expect(latestChessboardOptions?.arrows).toEqual([]);
+
+    const threatFlipFen = `${currentFen.split(' ')[0]} w - - 0 1`;
+    act(() => {
+      useAnalysisStore.setState({
+        liveEval: makeEval(currentFen, 45, 56, 'e7e5'),
+        threatEval: makeEval(threatFlipFen, 80, 60, 'g1f3'),
+      });
+    });
+    rerender(<AnalysisBoard />);
+
+    expect(screen.getByText('+0.5')).toBeInTheDocument();
+    expect(latestChessboardOptions?.arrows).toHaveLength(2);
+    expect(latestChessboardOptions?.arrows?.[0]).toMatchObject({
+      startSquare: 'e7',
+      endSquare: 'e5',
+    });
+    expect(latestChessboardOptions?.arrows?.[1]).toMatchObject({
+      startSquare: 'g1',
+      endSquare: 'f3',
+    });
+  });
+
+  it('falls back to reviewed evalAfterDisplay in review mode when liveEval is absent or stale', () => {
+    const base = createTreeFromFen();
+    const afterE4 = appendOrFocusMove(base, base.rootId, 'e4')!;
+    const node = afterE4.tree.nodes[afterE4.nodeId];
+    const reviewedTree = {
+      ...afterE4.tree,
+      nodes: {
+        ...afterE4.tree.nodes,
+        [node.id]: {
+          ...node,
+          classification: 'best' as const,
+          winPctAfter: 58,
+        },
+      },
+    };
+
+    const sideStats = {
+      accuracy: 95,
+      acpl: 10,
+      estimatedElo: 2000,
+      counts: emptyClassificationCounts(),
+      phases: { opening: 95, middlegame: null, endgame: null },
+    };
+
+    const reviewSummary: GameReviewSummary = {
+      white: sideStats,
+      black: sideStats,
+      opening: null,
+      analyzedDepth: 16,
+      completedAt: Date.now(),
+      moves: [
+        {
+          nodeId: node.id,
+          ply: 1,
+          moveNumber: 1,
+          turn: 'w',
+          san: 'e4',
+          uci: 'e2e4',
+          bestUci: 'e2e4',
+          bestSan: 'e4',
+          classification: 'best',
+          winPctWhiteBefore: 53,
+          winPctWhiteAfter: 58,
+          winPctLoss: 0,
+          cpLoss: 0,
+          accuracy: 99,
+          phase: 'opening',
+          coachText: 'Best move.',
+          evalAfterDisplay: '+0.4',
+        },
+      ],
+    };
+
+    useAnalysisStore.setState({
+      tree: reviewedTree,
+      currentNodeId: node.id,
+      mode: 'review',
+      liveEval: makeEval(base.nodes[base.rootId].fen, 220, 77, 'd2d4'),
+      reviewSummary,
+    });
+
+    render(<AnalysisBoard />);
+    expect(screen.getByText('+0.4')).toBeInTheDocument();
+  });
+
+  it('clears pending promotion modal when the board FEN changes', () => {
+    const promoFen = '4k3/P7/8/8/8/8/8/4K3 w - - 0 1';
+    const tree = createTreeFromFen(promoFen);
+    const otherTree = createTreeFromFen();
+
+    useAnalysisStore.setState({
+      tree,
+      currentNodeId: tree.rootId,
+      mode: 'analysis',
+      liveEval: null,
+      threatEval: null,
+    });
+
+    render(<AnalysisBoard />);
+
+    act(() => {
+      latestChessboardOptions?.onPieceDrop?.({
+        piece: { isSparePiece: false, position: 'a7', pieceType: 'wP' },
+        sourceSquare: 'a7',
+        targetSquare: 'a8',
+      });
+    });
+
+    expect(screen.getByRole('button', { name: 'Promote to q' })).toBeInTheDocument();
+
+    act(() => {
+      useAnalysisStore.setState({
+        tree: otherTree,
+        currentNodeId: otherTree.rootId,
+      });
+    });
+
+    expect(screen.queryByRole('button', { name: 'Promote to q' })).not.toBeInTheDocument();
+  });
+});
