@@ -1,0 +1,91 @@
+import { Bot, Crown, FolderOpen, History, LineChart, Sparkles } from 'lucide-react';
+import { useAnalysisStore, type AnalysisMode } from '../../state/useAnalysisStore';
+import { EngineSettingsPopover } from '../analysis/EngineSettingsPopover';
+
+/** Top navigation bar with brand badge, WASM thread indicator, mode switcher, and modal/drawer triggers. */
+export function TopBar({
+  onOpenImport,
+  onOpenHistory,
+}: {
+  onOpenImport: () => void;
+  onOpenHistory: () => void;
+}) {
+  const mode = useAnalysisStore((s) => s.mode);
+  const setMode = useAnalysisStore((s) => s.setMode);
+  const threadMode = useAnalysisStore((s) => s.threadMode);
+  const engineStatus = useAnalysisStore((s) => s.engineStatus);
+
+  const modes: Array<{ id: AnalysisMode; label: string; icon: typeof Sparkles }> = [
+    { id: 'review', label: 'Game Review', icon: Sparkles },
+    { id: 'analysis', label: 'Analysis', icon: LineChart },
+    { id: 'play', label: 'Play vs Bot', icon: Bot },
+  ];
+
+  return (
+    <header className="h-14 px-4 border-b border-slate-800 bg-[#14171D] flex items-center justify-between gap-3 shrink-0">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 font-bold text-slate-100 text-sm sm:text-base">
+          <span className="w-8 h-8 rounded-lg bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+            <Crown className="w-4 h-4" />
+          </span>
+          <span className="truncate">Grandmaster Studio</span>
+        </div>
+
+        <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-slate-800/90 text-slate-300 border border-slate-700">
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              engineStatus === 'error'
+                ? 'bg-rose-500'
+                : engineStatus === 'analyzing'
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-emerald-400'
+            }`}
+          />
+          {threadMode === 'multi-thread' ? 'Multi-Thread WASM' : 'Single-Thread WASM'}
+        </span>
+      </div>
+
+      <nav className="flex items-center bg-[#0F1115] p-1 rounded-xl border border-slate-800">
+        {modes.map((m) => {
+          const Icon = m.icon;
+          const active = mode === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMode(m.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                active
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{m.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenImport}
+          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
+        >
+          <FolderOpen className="w-3.5 h-3.5" />
+          Import Game
+        </button>
+        <button
+          type="button"
+          onClick={onOpenHistory}
+          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
+        >
+          <History className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">History</span>
+        </button>
+        <EngineSettingsPopover />
+      </div>
+    </header>
+  );
+}

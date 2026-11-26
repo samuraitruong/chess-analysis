@@ -1,0 +1,241 @@
+import { FileUp, Globe, Loader2, X } from 'lucide-react';
+import { useState } from 'react';
+import { createTreeFromPgn, parseFenStrict } from '../../core/chess/pgnImport';
+import { createTreeFromFen } from '../../core/chess/variationTree';
+import {
+  fetchChessComArchives,
+  fetchChessComMonthGames,
+  type ImportedGameSummary,
+} from '../../services/chessComApi';
+import { fetchLichessUserGames } from '../../services/lichessApi';
+import { SAMPLE_GAMES } from '../../services/sampleGames';
+import { useAnalysisStore } from '../../state/useAnalysisStore';
+import { BoardSetupEditor } from './BoardSetupEditor';
+
+type Tab = 'pgn' | 'chesscom' | 'lichess' | 'setup' | 'samples';
+
+/** Modal dialog for importing PGN/FEN, fetching Chess.com/Lichess games, setting up boards, or loading sample games. */
+export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const loadTree = useAnalysisStore((s) => s.loadTree);
+  const [tab, setTab] = useState<Tab>('pgn');
+  const [textInput, setTextInput] = useState('');
+  const [username, setUsername] = useState('');
+  const [games, setGames] = useState<ImportedGameSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open) return null;
+
+  const handleLoadText = () => {
+    setError(null);
+    const trimmed = textInput.trim();
+    try {
+      // Heuristic: FEN has 4-6 space-separated fields starting with piece placement slashes
+      if (/^[pnbrqkPNBRQK1-8/]+\s+[wb]\s+/.test(trimmed)) {
+        const validFen = parseFenStrict(trimmed);
+        loadTree(createTreeFromFen(validFen, { Event: 'FEN Analysis' }), 'fen');
+      } else {
+        loadTree(createTreeFromPgn(trimmed), 'pgn');
+      }
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to parse PGN or FEN.');
+    }
+  };
+
+  const handleFetchOnline = async (platform: 'chesscom' | 'lichess') => {
+    setError(null);
+    setLoading(true);
+    setGames([]);
+    try {
+      if (platform === 'chesscom') {
+        const archives = await fetchChessComArchives(username);
+        if (archives.length === 0) throw new Error('No game archives found for this user.');
+        const fetched = await fetchChessComMonthGames(archives[0]);
+        setGames(fetched.slice(0, 30));
+      } else {
+        const fetched = await fetchLichessUserGames(username, 25);
+        setGames(fetched);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch games.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const importSummaryGame = (g: ImportedGameSummary) => {
+    try {
+      const tree = createTreeFromPgn(g.pgn);
+      loadTree(tree, g.source);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to parse selected game PGN.');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl bg-[#171A21] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+          <h2 className="font-semibold text-base text-slate-100">Import or Setup Game</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close import modal"
+            className="text-slate-400 hover:text-white"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="flex gap-1 px-4 pt-3 border-b border-slate-800 text-xs overflow-x-auto">
+          {(
+            [
+              ['pgn', 'PGN / FEN'],
+              ['chesscom', 'Chess.com'],
+              ['lichess', 'Lichess'],
+              ['setup', 'Board Setup'],
+              ['samples', 'Famous Games'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setTab(id);
+                setError(null);
+              }}
+              className={`px-3 py-2 font-medium border-b-2 transition-colors whitespace-nowrap ${
+                tab === id
+                  ? 'border-emerald-500 text-emerald-400'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="p-4 overflow-y-auto space-y-3 text-sm">
+          {tab === 'pgn' && (
+            <>
+              <textarea
+                rows={7}
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                placeholder="Paste PGN or FEN here..."
+                className="w-full rounded-lg bg-[#0F1115] border border-slate-700 p-3 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <label className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer inline-flex items-center gap-1.5">
+                  <FileUp className="w-3.5 h-3.5" />
+                  Upload .pgn file
+                  <input
+                    type="file"
+                    accept=".pgn,.txt"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (file) setTextInput(await file.text());
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleLoadText}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                >
+                  Load PGN / FEN
+                </button>
+              </div>
+            </>
+          )}
+
+          {(tab === 'chesscom' || tab === 'lichess') && (
+            <div className="space-y-3">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={`Enter ${tab === 'chesscom' ? 'Chess.com' : 'Lichess'} username`}
+                  className="flex-1 rounded-lg bg-[#0F1115] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void handleFetchOnline(tab)}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  {loading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Globe className="w-3.5 h-3.5" />
+                  )}
+                  Fetch Games
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-800 max-h-64 overflow-y-auto border border-slate-800 rounded-lg">
+                {games.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => importSummaryGame(g)}
+                    className="w-full text-left px-3 py-2 hover:bg-slate-800/60 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-100 truncate">
+                        {g.white} {g.whiteElo ? `(${g.whiteElo})` : ''} vs {g.black}{' '}
+                        {g.blackElo ? `(${g.blackElo})` : ''}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {g.date} {g.opening ? `· ${g.opening}` : ''}
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold shrink-0">
+                      {g.result}
+                    </span>
+                  </button>
+                ))}
+                {!loading && games.length === 0 && (
+                  <div className="p-4 text-center text-xs text-slate-500">
+                    Search a username to load their recent games.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'setup' && <BoardSetupEditor onClose={onClose} />}
+
+          {tab === 'samples' && (
+            <div className="space-y-2">
+              {SAMPLE_GAMES.map((sample) => (
+                <button
+                  key={sample.id}
+                  type="button"
+                  onClick={() => {
+                    loadTree(createTreeFromPgn(sample.pgn), 'sample');
+                    onClose();
+                  }}
+                  className="w-full text-left p-3 rounded-xl bg-[#111318] border border-slate-800 hover:border-emerald-500/50 transition-colors"
+                >
+                  <div className="font-semibold text-sm text-slate-100">{sample.title}</div>
+                  <div className="text-xs text-slate-400 mt-0.5">{sample.subtitle}</div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {error && (
+            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+              {error}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
