@@ -1,0 +1,187 @@
+import { detectGameOpening } from '../chess/eco';
+import type { MoveNode, VariationTree } from '../chess/types';
+import { getMainLineIds } from '../chess/variationTree';
+import type { EngineEvaluation } from '../engine/types';
+import { computeMoveAccuracy, computeSideStats, detectGamePhase } from './accuracyAndElo';
+import { classifyMove, detectPieceSacrifice } from './classifier';
+import { generateCoachFeedback } from './coachFeedback';
+import type { GameReviewSummary, MoveReview } from './types';
+import { computeWinPctLoss, formatEvalDisplay } from './winProbability';
+
+export interface ReviewAnalyzer {
+  analyzePosition: (params: {
+    fen: string;
+    depth: number;
+    multiPv: number;
+    signal?: AbortSignal;
+  }) => Promise<EngineEvaluation>;
+}
+
+export interface ReviewEvalCache {
+  get: (fen: string, minDepth: number, minMultiPv: number) => Promise<EngineEvaluation | null>;
+  set: (evaluation: EngineEvaluation) => Promise<void>;
+}
+
+const REVIEW_MULTI_PV = 2;
+const MATE_CP_EQUIVALENT = 1200;
+
+function toWhiteEffectiveCp(
+  scoreType: 'cp' | 'mate',
+  score: number,
+  winPctWhite: number
+): number {
+  if (scoreType !== 'mate') return score;
+  if (score === 0) return winPctWhite >= 50 ? MATE_CP_EQUIVALENT : -MATE_CP_EQUIVALENT;
+  return score > 0 ? MATE_CP_EQUIVALENT : -MATE_CP_EQUIVALENT;
+}
+
+function buildMoveReview(params: {
+  prevNode: MoveNode;
+  node: MoveNode;
+  evalBefore: EngineEvaluation;
+  evalAfter: EngineEvaluation;
+  opening: { eco: string; name: string; lastBookPly: number } | null;
+}): MoveReview {
+  const { prevNode, node, evalBefore, evalAfter, opening } = params;
+
+  const bestLineBefore = evalBefore.lines[0];
+  const secondLineBefore = evalBefore.lines[1] ?? null;
+  const afterLine = evalAfter.lines[0];
+
+  const bestWinPctWhiteBefore = bestLineBefore?.winPct ?? 50;
+  const secondBestWinPctWhiteBefore = secondLineBefore ? secondLineBefore.winPct : null;
+  const winPctWhiteAfter = afterLine?.winPct ?? 50;
+
+  const bestScoreTypeBefore = bestLineBefore?.scoreType ?? 'cp';
+  const bestScoreBefore = bestLineBefore?.score ?? 0;
+  const afterScoreType = afterLine?.scoreType ?? 'cp';
+  const afterScore = afterLine?.score ?? 0;
+
+  const isBook = opening !== null && node.ply <= opening.lastBookPly;
+  const isPieceSacrifice = !isBook && detectPieceSacrifice(prevNode.fen, node.uci, node.turn);
+  const bestUci = evalBefore.bestMoveUci ?? bestLineBefore?.uciMoves[0] ?? null;
+
+  const classification = classifyMove({
+    isBook,
+    playedUci: node.uci,
+    bestUci,
+    turn: node.turn,
+    bestWinPctWhiteBefore,
+    secondBestWinPctWhiteBefore,
+    winPctWhiteAfter,
+    bestScoreTypeBefore,
+    afterScoreType,
+    isPieceSacrifice,
+  });
+
+  const winPctLoss = computeWinPctLoss(bestWinPctWhiteBefore, winPctWhiteAfter, node.turn);
+  const cpBeforeWhite = toWhiteEffectiveCp(
+    bestScoreTypeBefore,
+    bestScoreBefore,
+    bestWinPctWhiteBefore
+  );
+  const cpAfterWhite = toWhiteEffectiveCp(afterScoreType, afterScore, winPctWhiteAfter);
+  const signedBefore = node.turn === 'w' ? cpBeforeWhite : -cpBeforeWhite;
+  const signedAfter = node.turn === 'w' ? cpAfterWhite : -cpAfterWhite;
+  const cpLoss = Math.max(0, signedBefore - signedAfter);
+
+  const bestSan = bestLineBefore?.sanMoves[0] ?? null;
+  const bestReplySan = afterLine?.sanMoves[0] ?? null;
+  const evalAfterDisplay = formatEvalDisplay(afterScoreType, afterScore);
+
+  return {
+    nodeId: node.id,
+    ply: node.ply,
+    moveNumber: node.moveNumber,
+    turn: node.turn,
+    san: node.san,
+    uci: node.uci,
+    bestUci,
+    bestSan,
+    classification,
+    winPctWhiteBefore: bestWinPctWhiteBefore,
+    winPctWhiteAfter,
+    winPctLoss,
+    cpLoss,
+    accuracy: isBook ? 100 : computeMoveAccuracy(winPctLoss),
+    phase: detectGamePhase(node.fen, node.ply, isBook),
+    coachText: generateCoachFeedback({
+      classification,
+      san: node.san,
+      bestSan,
+      bestReplySan,
+      evalAfterDisplay,
+      openingName: opening?.name ?? null,
+      bestScoreTypeBefore,
+      bestScoreBefore,
+    }),
+    evalAfterDisplay,
+  };
+}
+
+/**
+ * Evaluate every main-line ply (using cached evaluations when available) and produce
+ * move classifications, coach commentary, accuracy/Elo stats, and opening metadata.
+ */
+export async function runGameReview(params: {
+  tree: VariationTree;
+  depth: number;
+  analyzer: ReviewAnalyzer;
+  cache?: ReviewEvalCache;
+  signal?: AbortSignal;
+  onProgress?: (completed: number, total: number) => void;
+}): Promise<GameReviewSummary> {
+  const { tree, depth, analyzer, cache, signal, onProgress } = params;
+  const mainIds = getMainLineIds(tree);
+  const nodes = mainIds.map((id) => tree.nodes[id]);
+  const total = nodes.length;
+
+  const evals: EngineEvaluation[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (signal?.aborted) {
+      throw new Error('Game review cancelled');
+    }
+    const node = nodes[i];
+    let ev = cache ? await cache.get(node.fen, depth, REVIEW_MULTI_PV) : null;
+    if (!ev) {
+      ev = await analyzer.analyzePosition({
+        fen: node.fen,
+        depth,
+        multiPv: REVIEW_MULTI_PV,
+        signal,
+      });
+      if (cache) {
+        await cache.set(ev);
+      }
+    }
+    evals.push(ev);
+    onProgress?.(i + 1, total);
+  }
+
+  const opening = detectGameOpening(nodes);
+  const reviews: MoveReview[] = [];
+
+  for (let i = 1; i < nodes.length; i++) {
+    reviews.push(
+      buildMoveReview({
+        prevNode: nodes[i - 1],
+        node: nodes[i],
+        evalBefore: evals[i - 1],
+        evalAfter: evals[i],
+        opening,
+      })
+    );
+  }
+
+  const whiteHeaderElo = tree.headers.WhiteElo ? Number(tree.headers.WhiteElo) : undefined;
+  const blackHeaderElo = tree.headers.BlackElo ? Number(tree.headers.BlackElo) : undefined;
+
+  return {
+    white: computeSideStats(reviews, 'w', blackHeaderElo),
+    black: computeSideStats(reviews, 'b', whiteHeaderElo),
+    opening: opening ? { eco: opening.eco, name: opening.name } : null,
+    moves: reviews,
+    analyzedDepth: depth,
+    completedAt: Date.now(),
+  };
+}
