@@ -1,0 +1,250 @@
+import { Chess, type Square } from 'chess.js';
+import { useMemo, useState } from 'react';
+import { Chessboard, type Arrow, type ChessboardOptions } from 'react-chessboard';
+import { computeMaterialSummary } from '../../core/chess/variationTree';
+import { formatEvalDisplay } from '../../core/review/winProbability';
+import { useAnalysisStore } from '../../state/useAnalysisStore';
+import { BOARD_THEMES } from './boardThemes';
+import { EvalBar } from './EvalBar';
+import { MoveBadgeOverlay } from './MoveBadgeOverlay';
+import { TransportControls } from './TransportControls';
+
+const PIECE_UNICODE: Record<string, string> = {
+  q: '♛',
+  r: '♜',
+  b: '♝',
+  n: '♞',
+  p: '♟',
+  Q: '♕',
+  R: '♖',
+  B: '♗',
+  N: '♘',
+  P: '♙',
+};
+
+const ARROW_PALETTE = [
+  'rgba(16, 185, 129, 0.88)', // #1 emerald
+  'rgba(56, 189, 248, 0.58)', // #2 sky
+  'rgba(148, 163, 184, 0.45)', // #3 slate
+  'rgba(148, 163, 184, 0.35)', // #4 slate
+  'rgba(148, 163, 184, 0.28)', // #5 slate
+];
+
+function uciToArrow(uci: string, color: string): Arrow | null {
+  if (uci.length < 4) return null;
+  return {
+    startSquare: uci.slice(0, 2),
+    endSquare: uci.slice(2, 4),
+    color,
+  };
+}
+
+/** Interactive chessboard workspace with EvalBar, top-5 arrows, threat arrow, move badges, and promotion picker. */
+export function AnalysisBoard() {
+  const tree = useAnalysisStore((s) => s.tree);
+  const currentNodeId = useAnalysisStore((s) => s.currentNodeId);
+  const orientation = useAnalysisStore((s) => s.boardOrientation);
+  const engineSettings = useAnalysisStore((s) => s.engineSettings);
+  const liveEval = useAnalysisStore((s) => s.liveEval);
+  const threatEval = useAnalysisStore((s) => s.threatEval);
+  const hoveredPvFirstUci = useAnalysisStore((s) => s.hoveredPvFirstUci);
+  const showBestPreview = useAnalysisStore((s) => s.showBestPreview);
+  const reviewSummary = useAnalysisStore((s) => s.reviewSummary);
+  const mode = useAnalysisStore((s) => s.mode);
+  const playBoardMove = useAnalysisStore((s) => s.playBoardMove);
+
+  const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string } | null>(null);
+
+  const currentNode = tree.nodes[currentNodeId] ?? tree.nodes[tree.rootId];
+  const fen = currentNode.fen;
+  const theme = BOARD_THEMES[engineSettings.boardTheme];
+  const material = useMemo(() => computeMaterialSummary(fen), [fen]);
+
+  const topLine = liveEval?.lines[0];
+  const winPct =
+    currentNode.winPctAfter !== undefined && mode === 'review'
+      ? currentNode.winPctAfter
+      : (topLine?.winPct ?? 50);
+
+  const scoreLabel = topLine
+    ? formatEvalDisplay(topLine.scoreType, topLine.score)
+    : '0.0';
+
+  const arrows: Arrow[] = useMemo(() => {
+    const result: Arrow[] = [];
+
+    if (showBestPreview && reviewSummary) {
+      const rev = reviewSummary.moves.find((m) => m.nodeId === currentNode.id);
+      const bestArrow = rev?.bestUci ? uciToArrow(rev.bestUci, 'rgba(16, 185, 129, 0.92)') : null;
+      if (bestArrow) result.push(bestArrow);
+    }
+
+    if (hoveredPvFirstUci) {
+      const hoverArrow = uciToArrow(hoveredPvFirstUci, 'rgba(250, 204, 21, 0.9)');
+      if (hoverArrow) result.push(hoverArrow);
+    } else if (engineSettings.showArrows && liveEval && mode !== 'play') {
+      const count = Math.min(engineSettings.visibleArrowCount, liveEval.lines.length);
+      for (let i = 0; i < count; i++) {
+        const uci = liveEval.lines[i]?.uciMoves[0];
+        const arrow = uci ? uciToArrow(uci, ARROW_PALETTE[i] ?? ARROW_PALETTE[4]) : null;
+        if (arrow) result.push(arrow);
+      }
+    }
+
+    if (engineSettings.showThreat && threatEval?.lines[0]?.uciMoves[0] && mode === 'analysis') {
+      const threatArrow = uciToArrow(threatEval.lines[0].uciMoves[0], 'rgba(244, 63, 94, 0.78)');
+      if (threatArrow) result.push(threatArrow);
+    }
+
+    return result;
+  }, [
+    showBestPreview,
+    reviewSummary,
+    currentNode.id,
+    hoveredPvFirstUci,
+    engineSettings.showArrows,
+    engineSettings.visibleArrowCount,
+    engineSettings.showThreat,
+    liveEval,
+    threatEval,
+    mode,
+  ]);
+
+  const lastMoveSquares = useMemo(() => {
+    if (!currentNode.uci || currentNode.uci.length < 4) return {};
+    const from = currentNode.uci.slice(0, 2);
+    const to = currentNode.uci.slice(2, 4);
+    const highlight = { backgroundColor: 'rgba(250, 204, 21, 0.25)' };
+    return { [from]: highlight, [to]: highlight };
+  }, [currentNode.uci]);
+
+  const lastDestSquare = currentNode.uci.length >= 4 ? currentNode.uci.slice(2, 4) : null;
+
+  const chessboardOptions: ChessboardOptions = {
+    position: fen,
+    boardOrientation: orientation,
+    arrows,
+    allowDrawingArrows: true,
+    squareStyles: lastMoveSquares,
+    lightSquareStyle: { backgroundColor: theme.light },
+    darkSquareStyle: { backgroundColor: theme.dark },
+    animationDurationInMs: 140,
+    onPieceDrop: ({ sourceSquare, targetSquare }) => {
+      if (!targetSquare || sourceSquare === targetSquare) return false;
+      const chess = new Chess(fen);
+      const piece = chess.get(sourceSquare as Square);
+      const isPawn = piece?.type === 'p';
+      const isPromoRank =
+        (piece?.color === 'w' && targetSquare[1] === '8') ||
+        (piece?.color === 'b' && targetSquare[1] === '1');
+
+      if (isPawn && isPromoRank) {
+        const legal = chess
+          .moves({ verbose: true })
+          .some((m) => m.from === sourceSquare && m.to === targetSquare && m.promotion);
+        if (legal) {
+          setPendingPromo({ from: sourceSquare, to: targetSquare });
+          return false;
+        }
+      }
+      return playBoardMove(sourceSquare, targetSquare);
+    },
+    squareRenderer: ({ square, children }) => (
+      <div className="relative w-full h-full">
+        {children}
+        {mode === 'review' &&
+          currentNode.classification &&
+          lastDestSquare === square && (
+            <MoveBadgeOverlay classification={currentNode.classification} />
+          )}
+      </div>
+    ),
+  };
+
+  const whitePlayer = {
+    name: tree.headers.White ?? 'White',
+    elo: tree.headers.WhiteElo,
+    captured: material.capturedByWhite,
+    adv: material.advantageWhite > 0 ? material.advantageWhite : 0,
+  };
+  const blackPlayer = {
+    name: tree.headers.Black ?? 'Black',
+    elo: tree.headers.BlackElo,
+    captured: material.capturedByBlack,
+    adv: material.advantageWhite < 0 ? Math.abs(material.advantageWhite) : 0,
+  };
+
+  const topPlayer = orientation === 'white' ? blackPlayer : whitePlayer;
+  const bottomPlayer = orientation === 'white' ? whitePlayer : blackPlayer;
+
+  return (
+    <div className="flex flex-col gap-2 w-full max-w-[640px] mx-auto">
+      <PlayerBar player={topPlayer} />
+
+      <div className="flex items-stretch gap-2.5">
+        <EvalBar winPct={winPct} scoreLabel={scoreLabel} orientation={orientation} />
+
+        <div className="relative flex-1 aspect-square rounded-lg overflow-hidden shadow-2xl border border-slate-800">
+          <Chessboard options={chessboardOptions} />
+
+          {pendingPromo && (
+            <div
+              className="absolute inset-0 z-30 bg-black/60 flex items-center justify-center"
+              onClick={() => setPendingPromo(null)}
+            >
+              <div
+                className="bg-[#171A21] border border-slate-700 rounded-xl p-3 flex gap-2 shadow-xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {(['q', 'r', 'b', 'n'] as const).map((promo) => (
+                  <button
+                    key={promo}
+                    type="button"
+                    aria-label={`Promote to ${promo}`}
+                    onClick={() => {
+                      playBoardMove(pendingPromo.from, pendingPromo.to, promo);
+                      setPendingPromo(null);
+                    }}
+                    className="w-12 h-12 rounded-lg bg-slate-800 hover:bg-emerald-600 text-2xl flex items-center justify-center transition-colors"
+                  >
+                    {PIECE_UNICODE[promo]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <PlayerBar player={bottomPlayer} />
+      <TransportControls />
+    </div>
+  );
+}
+
+function PlayerBar({
+  player,
+}: {
+  player: { name: string; elo?: string; captured: string[]; adv: number };
+}) {
+  return (
+    <div className="flex items-center justify-between px-2 py-1 text-sm">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="font-semibold text-slate-100 truncate">{player.name}</span>
+        {player.elo && (
+          <span className="text-xs text-slate-400 tabular-nums">({player.elo})</span>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5 text-slate-300 text-xs">
+        <span className="tracking-tighter opacity-85">
+          {player.captured.map((p) => PIECE_UNICODE[p] ?? p).join('')}
+        </span>
+        {player.adv > 0 && (
+          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold tabular-nums">
+            +{player.adv}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
