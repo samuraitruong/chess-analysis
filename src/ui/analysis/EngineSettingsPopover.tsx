@@ -1,0 +1,180 @@
+import { SlidersHorizontal, X } from 'lucide-react';
+import { useState } from 'react';
+import type { BoardThemeId } from '../../core/engine/types';
+import { useAnalysisStore } from '../../state/useAnalysisStore';
+import { BOARD_THEMES } from '../board/boardThemes';
+
+/** Popover control for Stockfish depth/MultiPV/threads/hash and board visualization settings. */
+export function EngineSettingsPopover() {
+  const [open, setOpen] = useState(false);
+  const settings = useAnalysisStore((s) => s.engineSettings);
+  const threadMode = useAnalysisStore((s) => s.threadMode);
+  const update = useAnalysisStore((s) => s.updateEngineSettings);
+
+  const maxCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5" />
+        Settings
+      </button>
+
+      {open && (
+        <div className="absolute right-0 mt-2 w-80 z-40 bg-[#171A21] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold text-sm text-slate-100">Stockfish & Board Settings</h3>
+            <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-slate-300">
+              <span>Live Analysis Depth</span>
+              <span className="font-bold tabular-nums">{settings.depth}</span>
+            </div>
+            <input
+              type="range"
+              min={10}
+              max={26}
+              value={settings.depth}
+              onChange={(e) => void update({ depth: Number(e.target.value) })}
+              className="w-full accent-emerald-500"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-slate-300">
+              <span>Engine Lines (MultiPV)</span>
+              <span className="font-bold tabular-nums">{settings.multiPv}</span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={5}
+              value={settings.multiPv}
+              onChange={(e) => void update({ multiPv: Number(e.target.value) })}
+              className="w-full accent-emerald-500"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-slate-300">
+              <span>Board Arrows Shown</span>
+              <span className="font-bold tabular-nums">{settings.visibleArrowCount}</span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={5}
+              value={settings.visibleArrowCount}
+              onChange={(e) => void update({ visibleArrowCount: Number(e.target.value) })}
+              className="w-full accent-emerald-500"
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-slate-300">Review Depth</span>
+              <select
+                value={settings.reviewDepth}
+                onChange={(e) => void update({ reviewDepth: Number(e.target.value) as 12 | 16 | 18 | 20 })}
+                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+              >
+                <option value={12}>Fast (12)</option>
+                <option value={16}>Balanced (16)</option>
+                <option value={18}>Deep (18)</option>
+                <option value={20}>Max (20)</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-slate-300">Hash (MB)</span>
+              <select
+                value={settings.hashMb}
+                onChange={(e) =>
+                  void update({ hashMb: Number(e.target.value) as 16 | 32 | 64 | 128 | 256 })
+                }
+                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+              >
+                {[16, 32, 64, 128, 256].map((h) => (
+                  <option key={h} value={h}>
+                    {h} MB
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-slate-300">
+              <span>Threads ({threadMode === 'multi-thread' ? 'Multi-Thread' : 'Single-Thread'})</span>
+              <span className="font-bold tabular-nums">
+                {threadMode === 'multi-thread' ? settings.threads : 1}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={Math.max(1, Math.min(8, maxCores))}
+              disabled={threadMode !== 'multi-thread'}
+              value={threadMode === 'multi-thread' ? settings.threads : 1}
+              onChange={(e) => void update({ threads: Number(e.target.value) })}
+              className="w-full accent-emerald-500 disabled:opacity-40"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-slate-300">Board Theme</span>
+            <select
+              value={settings.boardTheme}
+              onChange={(e) => void update({ boardTheme: e.target.value as BoardThemeId })}
+              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+            >
+              {Object.entries(BOARD_THEMES).map(([id, theme]) => (
+                <option key={id} value={id}>
+                  {theme.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="flex flex-col gap-1.5 pt-1">
+            <label className="flex items-center justify-between text-slate-300">
+              <span>Show Engine Arrows</span>
+              <input
+                type="checkbox"
+                checked={settings.showArrows}
+                onChange={(e) => void update({ showArrows: e.target.checked })}
+                className="accent-emerald-500"
+              />
+            </label>
+            <label className="flex items-center justify-between text-slate-300">
+              <span>Show Opponent Threat</span>
+              <input
+                type="checkbox"
+                checked={settings.showThreat}
+                onChange={(e) => void update({ showThreat: e.target.checked })}
+                className="accent-emerald-500"
+              />
+            </label>
+            <label className="flex items-center justify-between text-slate-300">
+              <span>Sound Effects</span>
+              <input
+                type="checkbox"
+                checked={settings.soundEnabled}
+                onChange={(e) => void update({ soundEnabled: e.target.checked })}
+                className="accent-emerald-500"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
