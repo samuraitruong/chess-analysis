@@ -39,15 +39,26 @@ function makeMockEval(
 
 function createMockEngine(overrides: Record<string, unknown> = {}) {
   const analyzePosition = vi.fn(
-    async ({ fen, depth, multiPv }: { fen: string; depth: number; multiPv?: number }) =>
-      makeMockEval(fen, depth, multiPv ?? 5)
+    async ({
+      fen,
+      depth,
+      multiPv,
+    }: {
+      fen: string;
+      depth: number;
+      multiPv?: number;
+      signal?: AbortSignal;
+    }) => makeMockEval(fen, depth, multiPv ?? 5)
+  );
+  const findBotMove = vi.fn(
+    async (_params: { fen: string; elo: number; signal?: AbortSignal }) => 'c7c5'
   );
   return {
     init: vi.fn().mockResolvedValue('single-thread'),
     getThreadMode: vi.fn().mockReturnValue('single-thread'),
     configure: vi.fn().mockResolvedValue(undefined),
     analyzePosition,
-    findBotMove: vi.fn().mockResolvedValue('c7c5'),
+    findBotMove,
     stopCurrent: vi.fn().mockResolvedValue(undefined),
     dispose: vi.fn(),
     ...overrides,
@@ -382,5 +393,278 @@ describe('useAnalysisStore', () => {
     await store.getState().deleteSavedGame('saved_1');
     expect(removeSpy).toHaveBeenCalledWith('saved_1');
     expect(store.getState().savedGames).toEqual([]);
+  });
+
+  it('retains currentNodeId when deleting a non-focused sideline and preserves createdAt across saves', async () => {
+    const engine = createMockEngine();
+    const store = createAnalysisStore({ engine: engine as never });
+
+    const savedRecords: Array<{ id: string; createdAt: number; updatedAt: number }> = [];
+    vi.spyOn(gameStorage, 'save').mockImplementation(async (rec) => {
+      savedRecords.push({ id: rec.id, createdAt: rec.createdAt, updatedAt: rec.updatedAt });
+    });
+    vi.spyOn(gameStorage, 'list').mockImplementation(async () => {
+      const last = savedRecords[savedRecords.length - 1];
+      if (!last) return [];
+      return [
+        {
+          id: last.id,
+          createdAt: last.createdAt,
+          updatedAt: last.updatedAt,
+          source: 'pgn',
+          white: 'White',
+          black: 'Black',
+          result: '*',
+          opening: '',
+          tree: store.getState().tree,
+        },
+      ];
+    });
+
+    const tree = createTreeFromPgn('1. e4 e5');
+    store.getState().loadTree(tree, 'pgn', undefined, 'game_persist_test');
+    await flushMicrotasks();
+    expect(savedRecords).toHaveLength(1);
+    const firstCreatedAt = savedRecords[0].createdAt;
+
+    // Step to 1. e4, branch 1...c5, then return focus to 1...e5
+    store.getState().stepMove(1);
+    const afterE4Id = store.getState().currentNodeId;
+    store.getState().playBoardMove('c7', 'c5');
+    const c5Id = store.getState().currentNodeId;
+    store.getState().cycleVariation(-1);
+    const e5Id = store.getState().currentNodeId;
+    expect(store.getState().tree.nodes[e5Id].san).toBe('e5');
+
+    // Delete the non-focused 1...c5 sideline -> focus must stay on 1...e5
+    store.getState().deleteNodeVariation(c5Id);
+    await flushMicrotasks();
+    expect(store.getState().tree.nodes[c5Id]).toBeUndefined();
+    expect(store.getState().currentNodeId).toBe(e5Id);
+    expect(store.getState().tree.nodes[afterE4Id].childrenIds).toEqual([e5Id]);
+
+    // Subsequent save must preserve original createdAt
+    expect(savedRecords).toHaveLength(2);
+    expect(savedRecords[1].createdAt).toBe(firstCreatedAt);
+  });
+
+  it('diffs updateEngineSettings cleanly, skips configure for cosmetic patches, and handles configure errors', async () => {
+    vi.spyOn(settingsStorage, 'save').mockResolvedValue(undefined);
+    const engine = createMockEngine();
+    const store = createAnalysisStore({ engine: engine as never });
+
+    // Cosmetic / audio / reviewDepth changes must neither configure engine nor trigger live search
+    await store.getState().updateEngineSettings({
+      soundEnabled: false,
+      boardTheme: 'walnut',
+      showArrows: false,
+      visibleArrowCount: 2,
+      reviewDepth: 20,
+    });
+    await flushMicrotasks();
+    expect(engine.configure).not.toHaveBeenCalled();
+    expect(engine.analyzePosition).not.toHaveBeenCalled();
+
+    // Depth change triggers live analysis without calling engine.configure
+    await store.getState().updateEngineSettings({ depth: 20 });
+    await flushMicrotasks();
+    expect(engine.configure).not.toHaveBeenCalled();
+    expect(engine.analyzePosition).toHaveBeenCalledTimes(1);
+
+    // multiPv change calls engine.configure and triggers live analysis
+    await store.getState().updateEngineSettings({ multiPv: 3 });
+    await flushMicrotasks();
+    expect(engine.configure).toHaveBeenCalledWith({
+      threads: DEFAULT_ENGINE_SETTINGS.threads,
+      hashMb: DEFAULT_ENGINE_SETTINGS.hashMb,
+      multiPv: 3,
+    });
+    expect(engine.analyzePosition).toHaveBeenCalledTimes(2);
+
+    // configure failure sets engineStatus: 'error' and lastError without running live analysis
+    engine.configure.mockRejectedValueOnce(new Error('Configure failed'));
+    await store.getState().updateEngineSettings({ hashMb: 128 });
+    expect(store.getState().engineStatus).toBe('error');
+    expect(store.getState().lastError).toBe('Configure failed');
+    expect(engine.analyzePosition).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles cancelReview status/live-analysis restoration, runReview clearing active bot, cache hits, and setMode leaving play', async () => {
+    const engine = createMockEngine();
+    const store = createAnalysisStore({ engine: engine as never });
+
+    // 1. triggerLiveAnalysis cache hit skips engine.analyzePosition
+    const rootFen = store.getState().tree.nodes[store.getState().currentNodeId].fen;
+    const cachedEval = makeMockEval(rootFen, DEFAULT_ENGINE_SETTINGS.depth, DEFAULT_ENGINE_SETTINGS.multiPv);
+    const cacheGetSpy = vi.spyOn(evalCacheAdapter, 'get').mockResolvedValue(cachedEval);
+
+    store.getState().goToNode(store.getState().tree.rootId);
+    await flushMicrotasks();
+    expect(cacheGetSpy).toHaveBeenCalled();
+    expect(store.getState().liveEval).toEqual(cachedEval);
+    expect(store.getState().engineStatus).toBe('ready');
+    expect(engine.analyzePosition).not.toHaveBeenCalled();
+
+    // 2. cancelReview restores engineStatus and resumes live analysis when engineEnabled is true
+    cacheGetSpy.mockResolvedValue(null);
+    let rejectReviewSearch!: (err: Error) => void;
+    engine.analyzePosition.mockImplementationOnce(
+      ({ signal }: { signal?: AbortSignal }) =>
+        new Promise<EngineEvaluation>((_, reject) => {
+          rejectReviewSearch = reject;
+          signal?.addEventListener('abort', () => reject(new Error('Search aborted')), {
+            once: true,
+          });
+        })
+    );
+
+    const reviewPromise = store.getState().runReview();
+    await flushMicrotasks();
+    store.getState().cancelReview();
+    rejectReviewSearch(new Error('Search aborted'));
+    await reviewPromise;
+    await flushMicrotasks();
+
+    // Live analysis resumed after cancelReview
+    expect(engine.analyzePosition).toHaveBeenCalledTimes(2);
+    expect(store.getState().engineStatus).toBe('ready');
+
+    // cancelReview with engineEnabled = false restores engineStatus to 'ready' without calling analyzePosition
+    store.getState().toggleEngine();
+    expect(store.getState().engineEnabled).toBe(false);
+    engine.analyzePosition.mockImplementationOnce(
+      ({ signal }: { signal?: AbortSignal }) =>
+        new Promise<EngineEvaluation>((_, reject) => {
+          rejectReviewSearch = reject;
+          signal?.addEventListener('abort', () => reject(new Error('Search aborted')), {
+            once: true,
+          });
+        })
+    );
+    const disabledReviewPromise = store.getState().runReview();
+    await flushMicrotasks();
+    store.getState().cancelReview();
+    rejectReviewSearch(new Error('Search aborted'));
+    await disabledReviewPromise;
+    expect(store.getState().engineStatus).toBe('ready');
+    expect(engine.analyzePosition).toHaveBeenCalledTimes(3);
+
+    // 3. setMode leaving 'play' aborts bot and triggers live analysis when engineEnabled
+    store.getState().toggleEngine();
+    await flushMicrotasks();
+    store.getState().loadTree(createTreeFromFen(), 'setup');
+    await flushMicrotasks();
+    const callsBeforePlay = engine.analyzePosition.mock.calls.length;
+
+    await store.getState().startBotGame('w', 1500);
+    expect(store.getState().botState.active).toBe(true);
+
+    store.getState().setMode('analysis');
+    await flushMicrotasks();
+    expect(store.getState().mode).toBe('analysis');
+    expect(store.getState().botState.active).toBe(false);
+    expect(store.getState().botState.thinking).toBe(false);
+    expect(engine.analyzePosition.mock.calls.length).toBeGreaterThan(callsBeforePlay);
+
+    // 4. runReview while Play mode is active aborts in-flight bot and clears botState
+    let rejectBot!: (err: Error) => void;
+    engine.findBotMove.mockImplementationOnce(
+      ({ signal }: { signal?: AbortSignal }) =>
+        new Promise<string>((_, reject) => {
+          rejectBot = reject;
+          signal?.addEventListener('abort', () => reject(new Error('Search aborted')), {
+            once: true,
+          });
+        })
+    );
+    store.getState().loadTree(createTreeFromFen(), 'setup');
+    const botStartPromise = store.getState().startBotGame('b', 1600);
+    expect(store.getState().botState.active).toBe(true);
+    expect(store.getState().botState.thinking).toBe(true);
+
+    const reviewFromPlayPromise = store.getState().runReview();
+    expect(store.getState().botState.active).toBe(false);
+    expect(store.getState().botState.thinking).toBe(false);
+    rejectBot(new Error('Search aborted'));
+    await botStartPromise;
+    await reviewFromPlayPromise;
+    expect(store.getState().mode).toBe('review');
+  });
+
+  it('prevents stale aborted bot or review runs from clobbering a newer active run', async () => {
+    let rejectFirstBot!: (err: Error) => void;
+    let resolveSecondBot!: (move: string) => void;
+    const findBotMove = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((_, reject) => {
+            rejectFirstBot = reject;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveSecondBot = resolve;
+          })
+      );
+
+    const engine = createMockEngine({ findBotMove });
+    const store = createAnalysisStore({ engine: engine as never });
+    store.getState().loadTree(createTreeFromFen(), 'setup');
+
+    // Start first bot move (hangs), then immediately start second bot game
+    const firstBotPromise = store.getState().startBotGame('b', 1200);
+    expect(store.getState().botState.thinking).toBe(true);
+
+    const secondBotPromise = store.getState().startBotGame('b', 1800);
+    expect(store.getState().botState.thinking).toBe(true);
+
+    // Stale first bot rejects after second bot started -> must NOT clear thinking=true
+    rejectFirstBot(new Error('Search aborted'));
+    await firstBotPromise;
+    expect(store.getState().botState.thinking).toBe(true);
+
+    // Second bot resolves normally
+    resolveSecondBot('e2e4');
+    await secondBotPromise;
+    expect(store.getState().botState.thinking).toBe(false);
+    expect(store.getState().tree.nodes[store.getState().currentNodeId].san).toBe('e4');
+
+    // Now test stale review rejection after cancel + restart
+    let rejectFirstReview!: (err: Error) => void;
+    let resolveSecondReview!: (ev: EngineEvaluation) => void;
+    engine.analyzePosition
+      .mockImplementationOnce(
+        () =>
+          new Promise<EngineEvaluation>((_, reject) => {
+            rejectFirstReview = reject;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<EngineEvaluation>((resolve) => {
+            resolveSecondReview = resolve;
+          })
+      );
+
+    store.getState().loadTree(createTreeFromPgn('1. e4'), 'pgn');
+    const firstReview = store.getState().runReview();
+    await flushMicrotasks();
+    store.getState().cancelReview();
+
+    const secondReview = store.getState().runReview();
+    await flushMicrotasks();
+    expect(store.getState().reviewProgress.running).toBe(true);
+
+    // First review finally rejects -> must NOT clobber secondReview's running=true
+    rejectFirstReview(new Error('Search aborted'));
+    await firstReview;
+    expect(store.getState().reviewProgress.running).toBe(true);
+
+    const rootFen = store.getState().tree.nodes[store.getState().tree.rootId].fen;
+    resolveSecondReview(makeMockEval(rootFen, 16, 2));
+    await secondReview;
+    expect(store.getState().reviewProgress.running).toBe(false);
   });
 });

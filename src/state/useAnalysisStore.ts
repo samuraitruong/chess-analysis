@@ -257,7 +257,13 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           elo: s.botState.elo,
           signal: controller.signal,
         });
-        if (!uci || controller.signal.aborted || !get().botState.active) {
+        if (botAbort !== controller || controller.signal.aborted || !get().botState.active) {
+          if (botAbort === controller) {
+            set((st) => ({ botState: { ...st.botState, thinking: false } }));
+          }
+          return;
+        }
+        if (!uci) {
           set((st) => ({ botState: { ...st.botState, thinking: false } }));
           return;
         }
@@ -276,7 +282,9 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           set((st) => ({ botState: { ...st.botState, thinking: false } }));
         }
       } catch {
-        set((st) => ({ botState: { ...st.botState, thinking: false } }));
+        if (botAbort === controller) {
+          set((st) => ({ botState: { ...st.botState, thinking: false } }));
+        }
       }
     };
 
@@ -329,7 +337,9 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       loadTree(tree, source, existingReview, existingId) {
         liveAbort?.abort();
         reviewAbort?.abort();
+        reviewAbort = null;
         botAbort?.abort();
+        botAbort = null;
         set({
           gameId: existingId ?? `game_${Date.now().toString(36)}`,
           source,
@@ -352,6 +362,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         set({ mode, showBestPreview: false, autoPlaying: false });
         if (mode !== 'play') {
           botAbort?.abort();
+          botAbort = null;
           set((s) => ({ botState: { ...s.botState, active: false, thinking: false } }));
           void triggerLiveAnalysis();
         }
@@ -508,15 +519,40 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       },
 
       async updateEngineSettings(patch) {
-        const next = { ...get().engineSettings, ...patch };
+        const prev = get().engineSettings;
+        const next = { ...prev, ...patch };
         set({ engineSettings: next });
         await settingsStorage.save(next);
-        await engine.configure({
-          threads: next.threads,
-          hashMb: next.hashMb,
-          multiPv: next.multiPv,
-        });
-        void triggerLiveAnalysis();
+
+        const needsConfigure =
+          next.threads !== prev.threads ||
+          next.hashMb !== prev.hashMb ||
+          next.multiPv !== prev.multiPv;
+
+        const affectsLiveAnalysis =
+          needsConfigure ||
+          next.depth !== prev.depth ||
+          next.showThreat !== prev.showThreat;
+
+        if (needsConfigure) {
+          try {
+            await engine.configure({
+              threads: next.threads,
+              hashMb: next.hashMb,
+              multiPv: next.multiPv,
+            });
+          } catch (err) {
+            set({
+              engineStatus: 'error',
+              lastError: err instanceof Error ? err.message : 'Failed to configure Stockfish',
+            });
+            return;
+          }
+        }
+
+        if (affectsLiveAnalysis) {
+          void triggerLiveAnalysis();
+        }
       },
 
       setHoveredPvFirstUci(uci) {
@@ -531,17 +567,20 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         const s = get();
         if (s.reviewProgress.running) return;
         liveAbort?.abort();
+        botAbort?.abort();
+        botAbort = null;
         reviewAbort?.abort();
         const controller = new AbortController();
         reviewAbort = controller;
         const { signal } = controller;
 
         const mainIds = getMainLineIds(s.tree);
-        set({
+        set((st) => ({
           mode: 'review',
+          botState: { ...st.botState, active: false, thinking: false },
           reviewProgress: { running: true, completed: 0, total: mainIds.length },
           lastError: null,
-        });
+        }));
 
         try {
           const summary = await runGameReview({
@@ -551,12 +590,12 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
             cache: evalCacheAdapter,
             signal,
             onProgress: (completed, total) => {
-              if (!signal.aborted) {
+              if (reviewAbort === controller && !signal.aborted) {
                 set({ reviewProgress: { running: true, completed, total } });
               }
             },
           });
-          if (signal.aborted) return;
+          if (reviewAbort !== controller || signal.aborted) return;
 
           const nextNodes = { ...get().tree.nodes };
           for (const rev of summary.moves) {
@@ -576,8 +615,11 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
             reviewProgress: { running: false, completed: mainIds.length, total: mainIds.length },
           }));
           await persistCurrentGame();
-          void triggerLiveAnalysis();
+          if (reviewAbort === controller && !signal.aborted) {
+            void triggerLiveAnalysis();
+          }
         } catch (err) {
+          if (reviewAbort !== controller) return;
           if (signal.aborted) {
             set({ reviewProgress: { running: false, completed: 0, total: 0 } });
             return;
@@ -594,7 +636,14 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
 
       cancelReview() {
         reviewAbort?.abort();
-        set({ reviewProgress: { running: false, completed: 0, total: 0 } });
+        reviewAbort = null;
+        set({
+          reviewProgress: { running: false, completed: 0, total: 0 },
+          engineStatus: 'ready',
+        });
+        if (get().engineEnabled) {
+          void triggerLiveAnalysis();
+        }
       },
 
       startRetryMistake(nodeId) {
@@ -629,6 +678,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
 
       stopBotGame() {
         botAbort?.abort();
+        botAbort = null;
         set((s) => ({ botState: { ...s.botState, active: false, thinking: false } }));
       },
 
