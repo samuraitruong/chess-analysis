@@ -34,7 +34,7 @@ export function ReviewSummaryCard({
   const renderCountCell = (turn: 'w' | 'b', cls: MoveClassification, count: number) => {
     const meta = CLASSIFICATION_META[cls];
     const sideLabel = turn === 'w' ? 'White' : 'Black';
-    const alignClass = turn === 'w' ? 'justify-end pr-3' : 'justify-start pl-3';
+    const alignClass = turn === 'w' ? 'justify-start' : 'justify-end';
     const matching =
       count > 0 && onSelectNode
         ? reviewMoves.filter((m) => m.turn === turn && m.classification === cls)
@@ -43,7 +43,13 @@ export function ReviewSummaryCard({
     if (matching.length === 0 || !onSelectNode) {
       return (
         <div className={`flex ${alignClass}`}>
-          <span className="font-semibold tabular-nums text-slate-200">{count}</span>
+          <span
+            className={`px-2 py-0.5 font-semibold tabular-nums ${
+              count === 0 ? 'text-slate-600' : 'text-slate-200'
+            }`}
+          >
+            {count}
+          </span>
         </div>
       );
     }
@@ -64,7 +70,7 @@ export function ReviewSummaryCard({
           onClick={handleJump}
           aria-label={`Jump to ${sideLabel} ${meta.label} (${count})`}
           title={`Jump to ${sideLabel} ${meta.label}`}
-          className="px-1.5 py-0.5 rounded font-semibold tabular-nums text-slate-200 hover:bg-slate-700/80 hover:text-emerald-300 transition-colors cursor-pointer"
+          className="px-2 py-0.5 rounded-md font-bold tabular-nums text-slate-100 bg-slate-800/70 hover:bg-slate-700 hover:text-emerald-300 transition-colors cursor-pointer"
         >
           {count}
         </button>
@@ -100,21 +106,26 @@ export function ReviewSummaryCard({
         />
       </div>
 
-      <div className="space-y-1 pt-1">
+      <div className="divide-y divide-slate-800/60 pt-1">
         {SHOWN_CLASSES.map((cls) => {
           const meta = CLASSIFICATION_META[cls];
           const wCount = summary.white.counts[cls];
           const bCount = summary.black.counts[cls];
           return (
-            <div key={cls} className="grid grid-cols-[1fr_auto_1fr] items-center text-xs py-0.5">
+            <div
+              key={cls}
+              className="grid grid-cols-[48px_1fr_48px] items-center text-xs px-1 py-1 hover:bg-slate-800/35 rounded-md transition-colors"
+            >
               {renderCountCell('w', cls, wCount)}
-              <span
-                className="px-2 py-0.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-slate-800/80 text-slate-200 min-w-[116px] justify-center"
-                style={{ borderLeft: `3px solid ${meta.color}` }}
-              >
-                <span>{meta.symbol}</span>
-                <span>{meta.label}</span>
-              </span>
+              <div className="flex items-center justify-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold text-white shrink-0 shadow-sm ${meta.bg}`}
+                >
+                  {meta.symbol}
+                </span>
+                <span className="font-medium text-slate-200">{meta.label}</span>
+              </div>
               {renderCountCell('b', cls, bCount)}
             </div>
           );
