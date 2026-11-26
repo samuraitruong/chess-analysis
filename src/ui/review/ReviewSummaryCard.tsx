@@ -117,14 +117,16 @@ export function ReviewSummaryCard({
               className="grid grid-cols-[48px_1fr_48px] items-center text-xs px-1 py-1 hover:bg-slate-800/35 rounded-md transition-colors"
             >
               {renderCountCell('w', cls, wCount)}
-              <div className="flex items-center justify-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold text-white shrink-0 shadow-sm ${meta.bg}`}
-                >
-                  {meta.symbol}
-                </span>
-                <span className="font-medium text-slate-200">{meta.label}</span>
+              <div className="flex justify-center">
+                <div className="w-[108px] flex items-center justify-start gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold text-white shrink-0 shadow-sm ${meta.bg}`}
+                  >
+                    {meta.symbol}
+                  </span>
+                  <span className="font-medium text-slate-200">{meta.label}</span>
+                </div>
               </div>
               {renderCountCell('b', cls, bCount)}
             </div>
