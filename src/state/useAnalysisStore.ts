@@ -1,0 +1,663 @@
+import { Chess } from 'chess.js';
+import { create } from 'zustand';
+import { createTreeFromPgn } from '../core/chess/pgnImport';
+import type { VariationTree } from '../core/chess/types';
+import {
+  appendOrFocusMove,
+  deleteVariation,
+  getMainLineIds,
+  promoteVariation,
+} from '../core/chess/variationTree';
+import { EngineClient } from '../core/engine/engineClient';
+import {
+  DEFAULT_ENGINE_SETTINGS,
+  type EngineEvaluation,
+  type EngineSettings,
+  type EngineStatus,
+  type EngineThreadMode,
+} from '../core/engine/types';
+import { runGameReview } from '../core/review/runGameReview';
+import type { GameReviewSummary } from '../core/review/types';
+import { SAMPLE_GAMES } from '../services/sampleGames';
+import { playChessSound } from '../services/sound';
+import {
+  evalCacheAdapter,
+  gameStorage,
+  settingsStorage,
+  type SavedGameRecord,
+} from '../services/storage';
+
+export type AnalysisMode = 'review' | 'analysis' | 'play';
+
+export interface RetryState {
+  active: boolean;
+  targetNodeId: string | null;
+  status: 'prompt' | 'wrong' | 'solved';
+  message: string;
+}
+
+export interface AnalysisStoreState {
+  gameId: string;
+  source: SavedGameRecord['source'];
+  tree: VariationTree;
+  currentNodeId: string;
+  mode: AnalysisMode;
+  boardOrientation: 'white' | 'black';
+  engineEnabled: boolean;
+  engineStatus: EngineStatus;
+  threadMode: EngineThreadMode;
+  engineSettings: EngineSettings;
+  liveEval: EngineEvaluation | null;
+  threatEval: EngineEvaluation | null;
+  hoveredPvFirstUci: string | null;
+  showBestPreview: boolean;
+  reviewSummary: GameReviewSummary | null;
+  reviewProgress: { running: boolean; completed: number; total: number };
+  retryState: RetryState;
+  botState: { active: boolean; humanSide: 'w' | 'b'; elo: number; thinking: boolean };
+  autoPlaying: boolean;
+  savedGames: SavedGameRecord[];
+  lastError: string | null;
+
+  initializeApp: () => Promise<void>;
+  loadTree: (
+    tree: VariationTree,
+    source: SavedGameRecord['source'],
+    existingReview?: GameReviewSummary,
+    existingId?: string
+  ) => void;
+  setMode: (mode: AnalysisMode) => void;
+  flipBoard: () => void;
+  goToNode: (nodeId: string) => void;
+  stepMove: (delta: -1 | 1) => void;
+  jumpStart: () => void;
+  jumpEnd: () => void;
+  cycleVariation: (delta: -1 | 1) => void;
+  playBoardMove: (from: string, to: string, promotion?: string) => boolean;
+  playPvLineMoves: (uciMoves: string[]) => void;
+  promoteNodeVariation: (nodeId: string) => void;
+  deleteNodeVariation: (nodeId: string) => void;
+  toggleEngine: () => void;
+  updateEngineSettings: (patch: Partial<EngineSettings>) => Promise<void>;
+  setHoveredPvFirstUci: (uci: string | null) => void;
+  setShowBestPreview: (show: boolean) => void;
+  runReview: () => Promise<void>;
+  cancelReview: () => void;
+  startRetryMistake: (nodeId: string) => void;
+  clearRetry: () => void;
+  startBotGame: (humanSide: 'w' | 'b', elo: number) => Promise<void>;
+  stopBotGame: () => void;
+  toggleAutoPlay: () => void;
+  refreshSavedGames: () => Promise<void>;
+  loadSavedGame: (record: SavedGameRecord) => void;
+  deleteSavedGame: (id: string) => Promise<void>;
+  clearError: () => void;
+}
+
+const INITIAL_RETRY_STATE: RetryState = {
+  active: false,
+  targetNodeId: null,
+  status: 'prompt',
+  message: '',
+};
+
+function playSoundForSan(san: string, enabled: boolean): void {
+  if (san.includes('+') || san.includes('#')) {
+    playChessSound('check', enabled);
+  } else if (san.includes('=')) {
+    playChessSound('promote', enabled);
+  } else if (san.includes('O-O')) {
+    playChessSound('castle', enabled);
+  } else if (san.includes('x')) {
+    playChessSound('capture', enabled);
+  } else {
+    playChessSound('move', enabled);
+  }
+}
+
+function parseUciMove(uci: string): { from: string; to: string; promotion?: string } {
+  return {
+    from: uci.slice(0, 2),
+    to: uci.slice(2, 4),
+    promotion: uci.length > 4 ? uci[4] : undefined,
+  };
+}
+
+/** Creates the central Zustand analysis store with optional injected EngineClient for testing. */
+export function createAnalysisStore(deps?: { engine?: EngineClient }) {
+  const engine = deps?.engine ?? new EngineClient();
+  let liveAbort: AbortController | null = null;
+  let reviewAbort: AbortController | null = null;
+  let botAbort: AbortController | null = null;
+  let lastProgressDispatch = 0;
+
+  const initialTree = createTreeFromPgn(SAMPLE_GAMES[0].pgn);
+
+  const store = create<AnalysisStoreState>((set, get) => {
+    const triggerLiveAnalysis = async () => {
+      const state = get();
+      if (!state.engineEnabled || state.reviewProgress.running || state.botState.active) {
+        return;
+      }
+
+      liveAbort?.abort();
+      const controller = new AbortController();
+      liveAbort = controller;
+      const { signal } = controller;
+
+      const node = state.tree.nodes[state.currentNodeId];
+      if (!node) return;
+
+      const cached = await evalCacheAdapter.get(
+        node.fen,
+        state.engineSettings.depth,
+        state.engineSettings.multiPv
+      );
+      if (signal.aborted) return;
+
+      if (cached) {
+        set({ liveEval: cached, engineStatus: 'ready', threatEval: null });
+      } else {
+        set({ engineStatus: 'analyzing', threatEval: null });
+        try {
+          const finalEval = await engine.analyzePosition({
+            fen: node.fen,
+            depth: state.engineSettings.depth,
+            multiPv: state.engineSettings.multiPv,
+            signal,
+            onProgress: (partial) => {
+              if (signal.aborted) return;
+              const now = Date.now();
+              if (now - lastProgressDispatch > 70) {
+                lastProgressDispatch = now;
+                set({ liveEval: partial });
+              }
+            },
+          });
+          if (signal.aborted) return;
+          set({ liveEval: finalEval, engineStatus: 'ready' });
+          void evalCacheAdapter.set(finalEval);
+        } catch (err) {
+          if (!signal.aborted) {
+            set({
+              engineStatus: 'error',
+              lastError: err instanceof Error ? err.message : 'Engine analysis failed',
+            });
+          }
+          return;
+        }
+      }
+
+      // Optional opponent threat analysis in Analysis mode
+      if (get().engineSettings.showThreat && get().mode === 'analysis' && !signal.aborted) {
+        const parts = node.fen.split(' ');
+        const oppTurn = parts[1] === 'w' ? 'b' : 'w';
+        const threatFen = `${parts[0]} ${oppTurn} ${parts[2]} - 0 ${parts[5] ?? '1'}`;
+        try {
+          const threatChess = new Chess(threatFen);
+          if (!threatChess.isGameOver()) {
+            const threat = await engine.analyzePosition({
+              fen: threatFen,
+              depth: Math.min(12, state.engineSettings.depth),
+              multiPv: 1,
+              signal,
+            });
+            if (!signal.aborted) set({ threatEval: threat });
+          }
+        } catch {
+          // Threat FEN may be illegal if opponent king is in check; silently skip
+        }
+      }
+    };
+
+    const persistCurrentGame = async () => {
+      const s = get();
+      const existing = s.savedGames.find((g) => g.id === s.gameId);
+      const now = Date.now();
+      const record: SavedGameRecord = {
+        id: s.gameId,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        source: s.source,
+        white: s.tree.headers.White ?? 'White',
+        black: s.tree.headers.Black ?? 'Black',
+        result: s.tree.headers.Result ?? '*',
+        opening: s.reviewSummary?.opening?.name ?? s.tree.headers.Opening ?? '',
+        whiteAccuracy: s.reviewSummary?.white.accuracy,
+        blackAccuracy: s.reviewSummary?.black.accuracy,
+        tree: s.tree,
+        reviewSummary: s.reviewSummary ?? undefined,
+      };
+      await gameStorage.save(record);
+      const games = await gameStorage.list();
+      set({ savedGames: games });
+    };
+
+    const maybePlayBotMove = async () => {
+      const s = get();
+      if (!s.botState.active) return;
+      const node = s.tree.nodes[s.currentNodeId];
+      if (!node) return;
+      const chess = new Chess(node.fen);
+      if (chess.isGameOver()) {
+        set((st) => ({ botState: { ...st.botState, active: false, thinking: false } }));
+        playChessSound('end', s.engineSettings.soundEnabled);
+        return;
+      }
+      if (chess.turn() === s.botState.humanSide) return;
+
+      botAbort?.abort();
+      const controller = new AbortController();
+      botAbort = controller;
+      set((st) => ({ botState: { ...st.botState, thinking: true } }));
+
+      try {
+        const uci = await engine.findBotMove({
+          fen: node.fen,
+          elo: s.botState.elo,
+          signal: controller.signal,
+        });
+        if (!uci || controller.signal.aborted || !get().botState.active) {
+          set((st) => ({ botState: { ...st.botState, thinking: false } }));
+          return;
+        }
+        const res = appendOrFocusMove(get().tree, get().currentNodeId, parseUciMove(uci));
+        if (res) {
+          const playedNode = res.tree.nodes[res.nodeId];
+          set((st) => ({
+            tree: res.tree,
+            currentNodeId: res.nodeId,
+            botState: { ...st.botState, thinking: false },
+          }));
+          if (playedNode) {
+            playSoundForSan(playedNode.san, get().engineSettings.soundEnabled);
+          }
+        } else {
+          set((st) => ({ botState: { ...st.botState, thinking: false } }));
+        }
+      } catch {
+        set((st) => ({ botState: { ...st.botState, thinking: false } }));
+      }
+    };
+
+    return {
+      gameId: `game_${SAMPLE_GAMES[0].id}`,
+      source: 'sample',
+      tree: initialTree,
+      currentNodeId: initialTree.rootId,
+      mode: 'analysis',
+      boardOrientation: 'white',
+      engineEnabled: true,
+      engineStatus: 'initializing',
+      threadMode: 'single-thread',
+      engineSettings: DEFAULT_ENGINE_SETTINGS,
+      liveEval: null,
+      threatEval: null,
+      hoveredPvFirstUci: null,
+      showBestPreview: false,
+      reviewSummary: null,
+      reviewProgress: { running: false, completed: 0, total: 0 },
+      retryState: INITIAL_RETRY_STATE,
+      botState: { active: false, humanSide: 'w', elo: 1500, thinking: false },
+      autoPlaying: false,
+      savedGames: [],
+      lastError: null,
+
+      async initializeApp() {
+        const [savedSettings, games] = await Promise.all([
+          settingsStorage.load(),
+          gameStorage.list(),
+        ]);
+        set({ engineSettings: savedSettings, savedGames: games });
+        try {
+          const mode = await engine.init();
+          await engine.configure({
+            threads: savedSettings.threads,
+            hashMb: savedSettings.hashMb,
+            multiPv: savedSettings.multiPv,
+          });
+          set({ threadMode: mode, engineStatus: 'ready' });
+          void triggerLiveAnalysis();
+        } catch (err) {
+          set({
+            engineStatus: 'error',
+            lastError: err instanceof Error ? err.message : 'Failed to initialize Stockfish',
+          });
+        }
+      },
+
+      loadTree(tree, source, existingReview, existingId) {
+        liveAbort?.abort();
+        reviewAbort?.abort();
+        botAbort?.abort();
+        set({
+          gameId: existingId ?? `game_${Date.now().toString(36)}`,
+          source,
+          tree,
+          currentNodeId: tree.rootId,
+          reviewSummary: existingReview ?? null,
+          reviewProgress: { running: false, completed: 0, total: 0 },
+          liveEval: null,
+          threatEval: null,
+          showBestPreview: false,
+          autoPlaying: false,
+          retryState: INITIAL_RETRY_STATE,
+          botState: { active: false, humanSide: 'w', elo: 1500, thinking: false },
+        });
+        void persistCurrentGame();
+        void triggerLiveAnalysis();
+      },
+
+      setMode(mode) {
+        set({ mode, showBestPreview: false, autoPlaying: false });
+        if (mode !== 'play') {
+          botAbort?.abort();
+          set((s) => ({ botState: { ...s.botState, active: false, thinking: false } }));
+          void triggerLiveAnalysis();
+        }
+      },
+
+      flipBoard() {
+        set((s) => ({
+          boardOrientation: s.boardOrientation === 'white' ? 'black' : 'white',
+        }));
+      },
+
+      goToNode(nodeId) {
+        if (!get().tree.nodes[nodeId]) return;
+        set({
+          currentNodeId: nodeId,
+          showBestPreview: false,
+          hoveredPvFirstUci: null,
+          retryState: INITIAL_RETRY_STATE,
+        });
+        void triggerLiveAnalysis();
+      },
+
+      stepMove(delta) {
+        const s = get();
+        const node = s.tree.nodes[s.currentNodeId];
+        if (!node) return;
+        const targetId = delta < 0 ? node.parentId : node.childrenIds[0];
+        if (!targetId) {
+          if (delta > 0 && s.autoPlaying) set({ autoPlaying: false });
+          return;
+        }
+        const target = s.tree.nodes[targetId];
+        if (delta > 0 && target) {
+          playSoundForSan(target.san, s.engineSettings.soundEnabled);
+        }
+        get().goToNode(targetId);
+      },
+
+      jumpStart() {
+        get().goToNode(get().tree.rootId);
+      },
+
+      jumpEnd() {
+        const ids = getMainLineIds(get().tree);
+        const last = ids[ids.length - 1];
+        if (last) get().goToNode(last);
+      },
+
+      cycleVariation(delta) {
+        const s = get();
+        const curr = s.tree.nodes[s.currentNodeId];
+        if (!curr || !curr.parentId) return;
+        const parent = s.tree.nodes[curr.parentId];
+        if (!parent || parent.childrenIds.length < 2) return;
+        const idx = parent.childrenIds.indexOf(curr.id);
+        const nextIdx = (idx + delta + parent.childrenIds.length) % parent.childrenIds.length;
+        get().goToNode(parent.childrenIds[nextIdx]);
+      },
+
+      playBoardMove(from, to, promotion) {
+        const s = get();
+        if (s.botState.active) {
+          const currNode = s.tree.nodes[s.currentNodeId];
+          const turn = currNode?.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+          if (turn !== s.botState.humanSide) return false;
+        }
+
+        const res = appendOrFocusMove(s.tree, s.currentNodeId, { from, to, promotion });
+        if (!res) return false;
+
+        const playedNode = res.tree.nodes[res.nodeId];
+        playSoundForSan(playedNode.san, s.engineSettings.soundEnabled);
+
+        if (s.retryState.active && s.retryState.targetNodeId) {
+          const targetReview = s.reviewSummary?.moves.find(
+            (m) => m.nodeId === s.retryState.targetNodeId
+          );
+          if (targetReview && playedNode.uci === targetReview.bestUci) {
+            set({
+              tree: res.tree,
+              currentNodeId: res.nodeId,
+              retryState: {
+                active: true,
+                targetNodeId: s.retryState.targetNodeId,
+                status: 'solved',
+                message: `Great find! ${playedNode.san} is the engine's best move.`,
+              },
+            });
+            void triggerLiveAnalysis();
+            return true;
+          }
+
+          set({
+            retryState: {
+              ...s.retryState,
+              status: 'wrong',
+              message: `${playedNode.san} isn't the best move here — try another idea!`,
+            },
+          });
+          return false;
+        }
+
+        set({
+          tree: res.tree,
+          currentNodeId: res.nodeId,
+          showBestPreview: false,
+        });
+
+        if (s.botState.active) {
+          void maybePlayBotMove();
+        } else {
+          void triggerLiveAnalysis();
+        }
+        return true;
+      },
+
+      playPvLineMoves(uciMoves) {
+        const s = get();
+        let tree = s.tree;
+        let nodeId = s.currentNodeId;
+        for (const uci of uciMoves.slice(0, 6)) {
+          const res = appendOrFocusMove(tree, nodeId, parseUciMove(uci));
+          if (!res) break;
+          tree = res.tree;
+          nodeId = res.nodeId;
+        }
+        set({ tree, currentNodeId: nodeId, hoveredPvFirstUci: null });
+        void triggerLiveAnalysis();
+      },
+
+      promoteNodeVariation(nodeId) {
+        set((s) => ({ tree: promoteVariation(s.tree, nodeId) }));
+        void persistCurrentGame();
+      },
+
+      deleteNodeVariation(nodeId) {
+        const s = get();
+        const { tree, fallbackNodeId } = deleteVariation(s.tree, nodeId);
+        const nextNodeId = tree.nodes[s.currentNodeId] ? s.currentNodeId : fallbackNodeId;
+        set({ tree, currentNodeId: nextNodeId });
+        void persistCurrentGame();
+        void triggerLiveAnalysis();
+      },
+
+      toggleEngine() {
+        const next = !get().engineEnabled;
+        if (!next) {
+          liveAbort?.abort();
+          set({ engineEnabled: false, engineStatus: 'ready' });
+        } else {
+          set({ engineEnabled: true });
+          void triggerLiveAnalysis();
+        }
+      },
+
+      async updateEngineSettings(patch) {
+        const next = { ...get().engineSettings, ...patch };
+        set({ engineSettings: next });
+        await settingsStorage.save(next);
+        await engine.configure({
+          threads: next.threads,
+          hashMb: next.hashMb,
+          multiPv: next.multiPv,
+        });
+        void triggerLiveAnalysis();
+      },
+
+      setHoveredPvFirstUci(uci) {
+        set({ hoveredPvFirstUci: uci });
+      },
+
+      setShowBestPreview(show) {
+        set({ showBestPreview: show });
+      },
+
+      async runReview() {
+        const s = get();
+        if (s.reviewProgress.running) return;
+        liveAbort?.abort();
+        reviewAbort?.abort();
+        const controller = new AbortController();
+        reviewAbort = controller;
+        const { signal } = controller;
+
+        const mainIds = getMainLineIds(s.tree);
+        set({
+          mode: 'review',
+          reviewProgress: { running: true, completed: 0, total: mainIds.length },
+          lastError: null,
+        });
+
+        try {
+          const summary = await runGameReview({
+            tree: s.tree,
+            depth: s.engineSettings.reviewDepth,
+            analyzer: engine,
+            cache: evalCacheAdapter,
+            signal,
+            onProgress: (completed, total) => {
+              if (!signal.aborted) {
+                set({ reviewProgress: { running: true, completed, total } });
+              }
+            },
+          });
+          if (signal.aborted) return;
+
+          const nextNodes = { ...get().tree.nodes };
+          for (const rev of summary.moves) {
+            if (nextNodes[rev.nodeId]) {
+              nextNodes[rev.nodeId] = {
+                ...nextNodes[rev.nodeId],
+                classification: rev.classification,
+                winPctAfter: rev.winPctWhiteAfter,
+                winPctLoss: rev.winPctLoss,
+              };
+            }
+          }
+
+          set((st) => ({
+            tree: { ...st.tree, nodes: nextNodes },
+            reviewSummary: summary,
+            reviewProgress: { running: false, completed: mainIds.length, total: mainIds.length },
+          }));
+          await persistCurrentGame();
+          void triggerLiveAnalysis();
+        } catch (err) {
+          if (signal.aborted) {
+            set({ reviewProgress: { running: false, completed: 0, total: 0 } });
+            return;
+          }
+          set({
+            reviewProgress: { running: false, completed: 0, total: 0 },
+            lastError:
+              err instanceof Error && err.message !== 'Game review cancelled'
+                ? err.message
+                : null,
+          });
+        }
+      },
+
+      cancelReview() {
+        reviewAbort?.abort();
+        set({ reviewProgress: { running: false, completed: 0, total: 0 } });
+      },
+
+      startRetryMistake(nodeId) {
+        const node = get().tree.nodes[nodeId];
+        if (!node || !node.parentId) return;
+        set({
+          currentNodeId: node.parentId,
+          showBestPreview: false,
+          retryState: {
+            active: true,
+            targetNodeId: nodeId,
+            status: 'prompt',
+            message: `Find a stronger move instead of ${node.san}.`,
+          },
+        });
+      },
+
+      clearRetry() {
+        set({ retryState: INITIAL_RETRY_STATE });
+      },
+
+      async startBotGame(humanSide, elo) {
+        liveAbort?.abort();
+        botAbort?.abort();
+        set({
+          mode: 'play',
+          boardOrientation: humanSide === 'w' ? 'white' : 'black',
+          botState: { active: true, humanSide, elo, thinking: false },
+        });
+        await maybePlayBotMove();
+      },
+
+      stopBotGame() {
+        botAbort?.abort();
+        set((s) => ({ botState: { ...s.botState, active: false, thinking: false } }));
+      },
+
+      toggleAutoPlay() {
+        set((s) => ({ autoPlaying: !s.autoPlaying }));
+      },
+
+      async refreshSavedGames() {
+        const games = await gameStorage.list();
+        set({ savedGames: games });
+      },
+
+      loadSavedGame(record) {
+        get().loadTree(record.tree, record.source, record.reviewSummary, record.id);
+      },
+
+      async deleteSavedGame(id) {
+        await gameStorage.remove(id);
+        const games = await gameStorage.list();
+        set({ savedGames: games });
+      },
+
+      clearError() {
+        set({ lastError: null });
+      },
+    };
+  });
+
+  return store;
+}
+
+export const useAnalysisStore = createAnalysisStore();
