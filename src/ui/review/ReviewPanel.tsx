@@ -26,7 +26,7 @@ export function ReviewPanel() {
       : 0;
 
   return (
-    <div className="flex flex-col gap-3 h-full overflow-y-auto pr-1">
+    <div className="flex flex-col gap-3 lg:h-full lg:overflow-y-auto lg:pr-1">
       {reviewProgress.running ? (
         <div className="bg-[#171A21] border border-emerald-500/30 rounded-xl p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">

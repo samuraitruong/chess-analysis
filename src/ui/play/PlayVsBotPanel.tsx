@@ -42,8 +42,8 @@ export function PlayVsBotPanel() {
   };
 
   return (
-    <div className="flex flex-col gap-3 h-full overflow-hidden">
-      <div className="bg-[#171A21] border border-slate-800 rounded-xl p-3 space-y-2.5 overflow-y-auto max-h-[65%]">
+    <div className="flex flex-col gap-3 lg:h-full lg:overflow-hidden">
+      <div className="bg-[#171A21] border border-slate-800 rounded-xl p-3 space-y-2.5 lg:overflow-y-auto lg:max-h-[65%]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
             <Bot className="w-4 h-4 text-emerald-400" />
@@ -239,7 +239,7 @@ export function PlayVsBotPanel() {
         )}
       </div>
 
-      <div className="flex-1 min-h-[140px] overflow-hidden">
+      <div className="lg:flex-1 min-h-[140px] lg:overflow-hidden">
         <VariationMoveList />
       </div>
     </div>

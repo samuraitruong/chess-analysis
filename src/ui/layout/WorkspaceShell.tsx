@@ -41,12 +41,12 @@ export function WorkspaceShell() {
         </div>
       )}
 
-      <main className="flex-1 min-h-0 w-full p-2 sm:p-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(400px,500px)] lg:grid-rows-[minmax(0,1fr)] gap-4">
-        <section className="flex items-center justify-center min-h-0">
+      <main className="lg:flex-1 lg:min-h-0 w-full p-2 sm:p-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(400px,500px)] lg:grid-rows-[minmax(0,1fr)] gap-4">
+        <section className="flex items-center justify-center lg:min-h-0">
           <AnalysisBoard />
         </section>
 
-        <aside className="min-h-[360px] lg:min-h-0 flex flex-col lg:overflow-hidden">
+        <aside className="lg:min-h-0 flex flex-col lg:overflow-hidden">
           {mode === 'review' && <ReviewPanel />}
           {mode === 'analysis' && <AnalysisPanel />}
           {mode === 'play' && <PlayVsBotPanel />}
