@@ -218,23 +218,28 @@ export function AnalysisBoard() {
               onClick={() => setPendingPromo(null)}
             >
               <div
-                className="bg-[#171A21] border border-slate-700 rounded-xl p-3 flex gap-2 shadow-xl"
+                className="bg-[#171A21] border border-slate-700 rounded-2xl p-4 sm:p-5 flex flex-col items-center gap-3 shadow-2xl mx-3"
                 onClick={(e) => e.stopPropagation()}
               >
-                {(['q', 'r', 'b', 'n'] as const).map((promo) => (
-                  <button
-                    key={promo}
-                    type="button"
-                    aria-label={`Promote to ${promo}`}
-                    onClick={() => {
-                      playBoardMove(pendingPromo.from, pendingPromo.to, promo);
-                      setPendingPromo(null);
-                    }}
-                    className="w-12 h-12 rounded-lg bg-slate-800 hover:bg-emerald-600 text-2xl flex items-center justify-center transition-colors"
-                  >
-                    {PIECE_UNICODE[promo]}
-                  </button>
-                ))}
+                <span className="text-xs sm:text-sm font-semibold text-slate-300">
+                  Promote Pawn
+                </span>
+                <div className="flex gap-2.5 sm:gap-3">
+                  {(['q', 'r', 'b', 'n'] as const).map((promo) => (
+                    <button
+                      key={promo}
+                      type="button"
+                      aria-label={`Promote to ${promo}`}
+                      onClick={() => {
+                        playBoardMove(pendingPromo.from, pendingPromo.to, promo);
+                        setPendingPromo(null);
+                      }}
+                      className="w-14 h-14 sm:w-20 sm:h-20 rounded-xl bg-slate-800 hover:bg-emerald-600 border border-slate-700 hover:border-emerald-400 text-3xl sm:text-5xl flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      {PIECE_UNICODE[promo]}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
