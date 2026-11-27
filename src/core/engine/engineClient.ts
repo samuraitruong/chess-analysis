@@ -122,10 +122,10 @@ export class EngineClient {
     try {
       this.assertActiveGeneration(expectedGen);
       this.send('uci');
-      await this.waitForLine((l) => l === 'uciok', 5000);
+      await this.waitForLine((l) => l === 'uciok', 20000);
       this.assertActiveGeneration(expectedGen);
       this.send('isready');
-      await this.waitForLine((l) => l === 'readyok', 5000);
+      await this.waitForLine((l) => l === 'readyok', 20000);
       this.assertActiveGeneration(expectedGen);
       return mode;
     } catch (err) {

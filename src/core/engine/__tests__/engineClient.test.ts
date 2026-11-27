@@ -97,13 +97,13 @@ describe('stockfishWorker', () => {
     vi.stubGlobal('window', { crossOriginIsolated: false });
     const single = createStockfishWorker();
     expect(single.mode).toBe('single-thread');
-    expect(workerPaths[0]).toBe('/engine/stockfish-19-lite-single.js');
+    expect(workerPaths[0]).toBe('/engine/stockfish-19-single.js');
 
     vi.stubGlobal('window', { crossOriginIsolated: true });
     vi.stubGlobal('SharedArrayBuffer', ArrayBuffer);
     const multi = createStockfishWorker();
     expect(multi.mode).toBe('multi-thread');
-    expect(workerPaths[1]).toBe('/engine/stockfish-19-lite.js');
+    expect(workerPaths[1]).toBe('/engine/stockfish-19.js');
   });
 });
 
@@ -455,13 +455,13 @@ describe('EngineClient', () => {
 
     const uciInit = client.init();
     const uciRejection = expect(uciInit).rejects.toThrow('Stockfish response timeout');
-    await vi.advanceTimersByTimeAsync(5100);
+    await vi.advanceTimersByTimeAsync(20100);
     await uciRejection;
     expect(workers[0].terminated).toBe(true);
 
     const readyInit = client.init();
     const readyRejection = expect(readyInit).rejects.toThrow('Stockfish response timeout');
-    await vi.advanceTimersByTimeAsync(5100);
+    await vi.advanceTimersByTimeAsync(20100);
     await readyRejection;
     expect(workers[1].terminated).toBe(true);
 
