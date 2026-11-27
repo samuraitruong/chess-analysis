@@ -19,7 +19,7 @@ export function emptyClassificationCounts(): ClassificationCounts {
 
 /** Convert win-percentage loss into a 0..100 move accuracy score using a strict exponential curve. */
 export function computeMoveAccuracy(winPctLoss: number): number {
-  const raw = 103.1668 * Math.exp(-0.055 * Math.max(0, winPctLoss)) - 3.1669;
+  const raw = 103.1668 * Math.exp(-0.075 * Math.max(0, winPctLoss)) - 3.1669;
   return Math.max(0, Math.min(100, Number(raw.toFixed(2))));
 }
 
@@ -78,22 +78,35 @@ function interpolatePiecewise(
   return last[1];
 }
 
-/** Estimate performance Elo in [400, 2900] rounded to 25 from accuracy, ACPL, and blunder rate. */
+/** Estimate performance Elo in [400, 2900] rounded to 25 from accuracy, ACPL, and error rates. */
 export function estimatePerformanceElo(
   accuracy: number,
   acpl: number,
   blunderRate: number,
-  opponentElo?: number
+  opponentElo?: number,
+  mistakeRate = 0,
+  inaccuracyRate = 0
 ): number {
   const safeAcc = Number.isFinite(accuracy) ? Math.max(0, Math.min(100, accuracy)) : 50;
   const safeAcpl = Number.isFinite(acpl) ? Math.max(0, acpl) : 50;
   const safeBlunderRate = Number.isFinite(blunderRate)
     ? Math.max(0, Math.min(1, blunderRate))
     : 0;
+  const safeMistakeRate = Number.isFinite(mistakeRate)
+    ? Math.max(0, Math.min(1, mistakeRate))
+    : 0;
+  const safeInaccuracyRate = Number.isFinite(inaccuracyRate)
+    ? Math.max(0, Math.min(1, inaccuracyRate))
+    : 0;
 
   const accElo = interpolatePiecewise(safeAcc, ACCURACY_ELO_ANCHORS);
   const acplElo = interpolatePiecewise(safeAcpl, ACPL_ELO_ANCHORS);
-  let rawElo = accElo * 0.7 + acplElo * 0.3 - safeBlunderRate * 150;
+  let rawElo =
+    accElo * 0.7 +
+    acplElo * 0.3 -
+    safeBlunderRate * 450 -
+    safeMistakeRate * 350 -
+    safeInaccuracyRate * 150;
 
   if (opponentElo && Number.isFinite(opponentElo) && opponentElo >= 300 && opponentElo <= 3200) {
     rawElo = rawElo * 0.8 + opponentElo * 0.2;
@@ -124,19 +137,23 @@ export function computeSideStats(
   const scoredMoves = sideMoves.filter((m) => m.classification !== 'book');
   const pool = scoredMoves.length > 0 ? scoredMoves : sideMoves;
 
-  const accuracy =
+  const blunderRate = pool.length === 0 ? 0 : counts.blunder / pool.length;
+  const mistakeRate = pool.length === 0 ? 0 : (counts.mistake + counts.miss) / pool.length;
+  const inaccuracyRate = pool.length === 0 ? 0 : counts.inaccuracy / pool.length;
+
+  const rawAccuracy =
     pool.length === 0
       ? 100
-      : Number((pool.reduce((s, m) => s + m.accuracy, 0) / pool.length).toFixed(1));
+      : pool.reduce((s, m) => s + m.accuracy, 0) / pool.length;
+  const qualityPenalty = blunderRate * 45 + mistakeRate * 20 + inaccuracyRate * 8;
+  const accuracy = Number(Math.max(0, rawAccuracy - qualityPenalty).toFixed(1));
 
   const acpl =
     pool.length === 0
       ? 0
       : Number(
-          (pool.reduce((s, m) => s + Math.min(150, m.cpLoss), 0) / pool.length).toFixed(1)
+          (pool.reduce((s, m) => s + Math.min(350, m.cpLoss), 0) / pool.length).toFixed(1)
         );
-
-  const blunderRate = pool.length === 0 ? 0 : counts.blunder / pool.length;
 
   const phases: PhaseAccuracy = {
     opening: averageAccuracy(sideMoves.filter((m) => m.phase === 'opening')),
@@ -147,7 +164,14 @@ export function computeSideStats(
   return {
     accuracy,
     acpl,
-    estimatedElo: estimatePerformanceElo(accuracy, acpl, blunderRate, opponentElo),
+    estimatedElo: estimatePerformanceElo(
+      accuracy,
+      acpl,
+      blunderRate,
+      opponentElo,
+      mistakeRate,
+      inaccuracyRate
+    ),
     counts,
     phases,
   };
