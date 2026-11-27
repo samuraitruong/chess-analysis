@@ -403,7 +403,7 @@ export class EngineClient {
               if (this.activeSearch === search && !search.aborted) {
                 this.send('stop');
               }
-            }, params.maxTimeMs)
+            }, params.maxTimeMs + 200)
           : null;
 
       const onAbort = () => {
@@ -462,11 +462,16 @@ export class EngineClient {
         throw new Error('Search aborted');
       }
 
+      const goCommand =
+        params.maxTimeMs && params.maxTimeMs > 0
+          ? `go depth ${params.depth} movetime ${params.maxTimeMs}`
+          : `go depth ${params.depth}`;
+
       const searchPromise = this.runSearch({
         fen: params.fen,
         targetDepth: params.depth,
         multiPv: params.multiPv,
-        goCommand: `go depth ${params.depth}`,
+        goCommand,
         maxTimeMs: params.maxTimeMs,
         onProgress: params.onProgress,
         signal: params.signal,

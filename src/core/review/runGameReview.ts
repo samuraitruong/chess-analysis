@@ -210,9 +210,9 @@ export async function runGameReview(params: {
     const effectiveDepth = isBookPly
       ? Math.min(depth, 10)
       : phase === 'endgame'
-        ? Math.min(depth, 14)
+        ? Math.min(depth, 12)
         : depth;
-    const maxTimeMs = isBookPly ? 350 : phase === 'endgame' ? 700 : 1200;
+    const maxTimeMs = isBookPly ? 250 : phase === 'endgame' ? 450 : 900;
 
     let ev = cache ? await cache.get(node.fen, effectiveDepth, REVIEW_MULTI_PV) : null;
     if (!ev) {
