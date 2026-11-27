@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import type { MoveClassification } from '../chess/types';
+import type { GamePhase } from './types';
 
 export interface MoveMotifs {
   isCheckmate: boolean;
@@ -10,6 +11,15 @@ export interface MoveMotifs {
   winsMaterial: boolean;
   isFork: boolean;
   isTacticalWin: boolean;
+  isDevelopment: boolean;
+  isEarlyQueenMove: boolean;
+  isEndgameKingActivation: boolean;
+  isPassedPawnPush: boolean;
+}
+
+export interface HangingPieceInfo {
+  pieceName: string;
+  square: string;
 }
 
 export interface CoachInput {
@@ -21,6 +31,19 @@ export interface CoachInput {
   openingName: string | null;
   bestScoreTypeBefore: 'cp' | 'mate';
   bestScoreBefore: number;
+  afterScoreType?: 'cp' | 'mate';
+  afterScore?: number;
+  bestMoverWin?: number;
+  afterMoverWin?: number;
+  secondGap?: number | null;
+  ply?: number;
+  phase?: GamePhase;
+  bestLineSan?: string[];
+  replyLineSan?: string[];
+  bestLineTacticalWin?: boolean;
+  replyLineTacticalWin?: boolean;
+  hangingPiece?: HangingPieceInfo | null;
+  weakenedKingShield?: boolean;
   playedMotifs?: MoveMotifs;
   bestMotifs?: MoveMotifs;
   replyMotifs?: MoveMotifs;
@@ -35,8 +58,48 @@ const PIECE_WORTH: Record<string, number> = {
   k: 0,
 };
 
-/** Inspect a UCI move from `fenBefore` to detect tactical motifs (fork, material win, check, etc.). */
-export function detectMoveMotifs(fenBefore: string, uciMove: string | null): MoveMotifs {
+const PIECE_LABELS: Record<string, string> = {
+  p: 'pawn',
+  n: 'knight',
+  b: 'bishop',
+  r: 'rook',
+  q: 'queen',
+  k: 'king',
+};
+
+function isCenterSquare(sq: string): boolean {
+  const file = sq[0];
+  const rank = Number(sq[1]);
+  return file >= 'c' && file <= 'f' && rank >= 3 && rank <= 6;
+}
+
+function isPassedPawnAt(chess: Chess, square: string, color: 'w' | 'b'): boolean {
+  const fileIdx = 'abcdefgh'.indexOf(square[0]);
+  const rank = Number(square[1]);
+  if (fileIdx < 0) return false;
+  const board = chess.board();
+  const enemy = color === 'w' ? 'b' : 'w';
+  for (let r = 0; r < 8; r++) {
+    const chessRank = 8 - r;
+    const isAhead = color === 'w' ? chessRank > rank : chessRank < rank;
+    if (!isAhead) continue;
+    for (let f = Math.max(0, fileIdx - 1); f <= Math.min(7, fileIdx + 1); f++) {
+      const cell = board[r][f];
+      if (cell && cell.type === 'p' && cell.color === enemy) {
+        return false;
+      }
+    }
+  }
+  return color === 'w' ? rank >= 5 : rank <= 4;
+}
+
+/** Inspect a UCI move from `fenBefore` to detect tactical and positional motifs. */
+export function detectMoveMotifs(
+  fenBefore: string,
+  uciMove: string | null,
+  ply = 16,
+  phase: GamePhase = 'middlegame'
+): MoveMotifs {
   const empty: MoveMotifs = {
     isCheckmate: false,
     isCheck: false,
@@ -46,6 +109,10 @@ export function detectMoveMotifs(fenBefore: string, uciMove: string | null): Mov
     winsMaterial: false,
     isFork: false,
     isTacticalWin: false,
+    isDevelopment: false,
+    isEarlyQueenMove: false,
+    isEndgameKingActivation: false,
+    isPassedPawnPush: false,
   };
   if (!uciMove || uciMove.length < 4) return empty;
 
@@ -67,17 +134,14 @@ export function detectMoveMotifs(fenBefore: string, uciMove: string | null): Mov
     const capturedWorth = moved.captured ? PIECE_WORTH[moved.captured] ?? 0 : 0;
     const movedWorth = PIECE_WORTH[moved.piece] ?? 0;
 
-    // Check if destination square is defended by opponent
     const oppRecaptures = chess.moves({ verbose: true }).filter((m) => m.to === to && m.captured);
     const winsMaterial =
       isCapture &&
       (capturedWorth > movedWorth || (capturedWorth >= 1 && oppRecaptures.length === 0));
 
-    // Detect fork: flip turn back to mover to see which valuable pieces `to` now attacks
     let isFork = false;
     const fenParts = chess.fen().split(' ');
     fenParts[1] = moverColor;
-    // Clear en-passant square to keep FEN valid when flipping turn
     fenParts[3] = '-';
     try {
       const probe = new Chess(fenParts.join(' '));
@@ -90,6 +154,18 @@ export function detectMoveMotifs(fenBefore: string, uciMove: string | null): Mov
       isFork = false;
     }
 
+    const backRank = moverColor === 'w' ? '1' : '8';
+    const isDevelopment =
+      phase === 'opening' &&
+      (moved.piece === 'n' || moved.piece === 'b') &&
+      from[1] === backRank &&
+      to[1] !== backRank;
+    const isEarlyQueenMove = phase === 'opening' && ply <= 12 && moved.piece === 'q';
+    const isEndgameKingActivation =
+      phase === 'endgame' && moved.piece === 'k' && !isCastle && isCenterSquare(to);
+    const isPassedPawnPush =
+      moved.piece === 'p' && !isPromotion && isPassedPawnAt(chess, to, moverColor);
+
     const isTacticalWin = isCheckmate || isFork || isPromotion || winsMaterial;
     return {
       isCheckmate,
@@ -100,10 +176,125 @@ export function detectMoveMotifs(fenBefore: string, uciMove: string | null): Mov
       winsMaterial,
       isFork,
       isTacticalWin,
+      isDevelopment,
+      isEarlyQueenMove,
+      isEndgameKingActivation,
+      isPassedPawnPush,
     };
   } catch {
     return empty;
   }
+}
+
+/**
+ * Simulate up to `maxPlies` of a Stockfish PV from `fenBefore` to detect whether the line
+ * wins material (`>= 2` pawns) or forces checkmate even when the first move is quiet.
+ */
+export function detectLineTacticalWin(
+  fenBefore: string,
+  pvUciMoves: string[],
+  moverTurn: 'w' | 'b',
+  maxPlies = 3
+): boolean {
+  if (pvUciMoves.length === 0) return false;
+  try {
+    const chess = new Chess(fenBefore);
+    let netForMover = 0;
+    for (const uci of pvUciMoves.slice(0, maxPlies)) {
+      if (uci.length < 4) break;
+      const side = chess.turn();
+      const m = chess.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        promotion: uci.length > 4 ? uci[4] : undefined,
+      });
+      if (!m) break;
+      if (chess.isCheckmate() && side === moverTurn) return true;
+      const gain =
+        (m.captured ? PIECE_WORTH[m.captured] ?? 0 : 0) +
+        (m.promotion ? (PIECE_WORTH[m.promotion] ?? 0) - 1 : 0);
+      netForMover += side === moverTurn ? gain : -gain;
+    }
+    return netForMover >= 2;
+  } catch {
+    return false;
+  }
+}
+
+/** Detect if `moverTurn` left a non-pawn piece undefended and attacked after their move. */
+export function detectHangingPieceAfterMove(
+  fenAfter: string,
+  moverTurn: 'w' | 'b'
+): HangingPieceInfo | null {
+  try {
+    const chess = new Chess(fenAfter);
+    if (chess.turn() === moverTurn) return null;
+    const oppCaptures = chess.moves({ verbose: true }).filter((m) => m.captured);
+    if (oppCaptures.length === 0) return null;
+
+    let worst: { value: number; pieceName: string; square: string } | null = null;
+    for (const cap of oppCaptures) {
+      if (!cap.captured || cap.captured === 'p' || cap.captured === 'k') continue;
+      const targetWorth = PIECE_WORTH[cap.captured] ?? 0;
+      const attackerWorth = cap.piece === 'k' ? 10 : PIECE_WORTH[cap.piece] ?? 0;
+
+      const afterCap = new Chess(fenAfter);
+      const played = afterCap.move({ from: cap.from, to: cap.to, promotion: cap.promotion });
+      if (!played) continue;
+      const recaptures = afterCap.moves({ verbose: true }).filter((m) => m.to === cap.to && m.captured);
+
+      const isHanging = recaptures.length === 0 || attackerWorth + 1 < targetWorth;
+      if (isHanging && (!worst || targetWorth > worst.value)) {
+        worst = {
+          value: targetWorth,
+          pieceName: PIECE_LABELS[cap.captured] ?? 'piece',
+          square: cap.to,
+        };
+      }
+    }
+    return worst ? { pieceName: worst.pieceName, square: worst.square } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Detect if a middlegame pawn push weakened the pawn shield in front of a castled king. */
+export function detectWeakenedKingShield(
+  fenBefore: string,
+  uciMove: string,
+  turn: 'w' | 'b',
+  phase: GamePhase
+): boolean {
+  if (phase !== 'middlegame' || uciMove.length < 4) return false;
+  try {
+    const chess = new Chess(fenBefore);
+    const from = uciMove.slice(0, 2);
+    const piece = chess.get(from as Parameters<Chess['get']>[0]);
+    if (!piece || piece.type !== 'p' || piece.color !== turn) return false;
+    const homeRank = turn === 'w' ? '2' : '7';
+    if (from[1] !== homeRank) return false;
+
+    const kingSquare = chess
+      .board()
+      .flat()
+      .find((c) => c && c.type === 'k' && c.color === turn)?.square;
+    if (!kingSquare) return false;
+
+    const kingsideCastled = kingSquare[0] >= 'g' && from[0] >= 'f';
+    const queensideCastled = kingSquare[0] <= 'c' && from[0] <= 'c';
+    return kingsideCastled || queensideCastled;
+  } catch {
+    return false;
+  }
+}
+
+function pickVariant(variants: string[], ply = 1): string {
+  return variants[Math.abs(ply) % variants.length];
+}
+
+function formatLineSnippet(sans: string[] | undefined, maxMoves = 3): string | null {
+  if (!sans || sans.length === 0) return null;
+  return sans.slice(0, maxMoves).join(' ');
 }
 
 function describePlayedHighlight(motifs?: MoveMotifs): string | null {
@@ -112,30 +303,47 @@ function describePlayedHighlight(motifs?: MoveMotifs): string | null {
   if (motifs.isFork) return 'creates a decisive fork';
   if (motifs.winsMaterial) return 'scores a tactical material win';
   if (motifs.isPromotion) return 'promotes a pawn decisively';
-  if (motifs.isCastle) return 'castles the king to safety';
+  if (motifs.isCastle) return 'castles the king to safety and connects the rooks';
+  if (motifs.isEndgameKingActivation) return 'activates the king toward the center for the endgame';
+  if (motifs.isPassedPawnPush) return 'pushes a dangerous passed pawn';
+  if (motifs.isDevelopment) return 'develops a minor piece toward the center';
   if (motifs.isCheck) return 'seizes the initiative with check';
   return null;
 }
 
-function describeMissedChance(bestSan: string | null, motifs?: MoveMotifs): string {
+function describeMissedChance(
+  bestSan: string | null,
+  motifs?: MoveMotifs,
+  bestLineTacticalWin?: boolean,
+  bestLineSan?: string[]
+): string {
   if (!bestSan) return 'a winning chance';
-  if (motifs?.isCheckmate) return `a forced checkmate with ${bestSan}`;
-  if (motifs?.isFork) return `a tactical fork with ${bestSan}`;
-  if (motifs?.winsMaterial) return `a tactical win with ${bestSan}`;
-  if (motifs?.isPromotion) return `a winning promotion with ${bestSan}`;
-  return `a winning chance with ${bestSan}`;
+  const snippet = formatLineSnippet(bestLineSan, 3);
+  const lineText = snippet && snippet !== bestSan ? `${bestSan} (${snippet})` : bestSan;
+  if (motifs?.isCheckmate) return `a forced checkmate with ${lineText}`;
+  if (motifs?.isFork) return `a tactical fork with ${lineText}`;
+  if (motifs?.winsMaterial || bestLineTacticalWin) return `a tactical win with ${lineText}`;
+  if (motifs?.isPromotion) return `a winning promotion with ${lineText}`;
+  return `a winning chance with ${lineText}`;
 }
 
-function describeAllowedReply(replySan: string, motifs?: MoveMotifs): string {
-  if (motifs?.isCheckmate) return `allows checkmate with ${replySan}`;
-  if (motifs?.isFork) return `allows a tactical fork with ${replySan}`;
-  if (motifs?.winsMaterial) return `drops material to ${replySan}`;
-  if (motifs?.isTacticalWin) return `runs into a tactical reply with ${replySan}`;
-  if (motifs?.isCheck) return `allows ${replySan} with check`;
-  return `runs into ${replySan}`;
+function describeAllowedReply(
+  replySan: string,
+  motifs?: MoveMotifs,
+  replyLineTacticalWin?: boolean,
+  replyLineSan?: string[]
+): string {
+  const snippet = formatLineSnippet(replyLineSan, 3);
+  const lineText = snippet && snippet !== replySan ? `${replySan} (${snippet})` : replySan;
+  if (motifs?.isCheckmate) return `allows checkmate with ${lineText}`;
+  if (motifs?.isFork) return `allows a tactical fork with ${lineText}`;
+  if (motifs?.winsMaterial || replyLineTacticalWin) return `runs into a tactical win with ${lineText}`;
+  if (motifs?.isTacticalWin) return `runs into a tactical reply with ${lineText}`;
+  if (motifs?.isCheck) return `allows ${lineText} with check`;
+  return `runs into ${lineText}`;
 }
 
-/** Generate a human-readable coach commentary line for a classified move. */
+/** Generate experience-level, Stockfish-backed coach commentary for a classified move. */
 export function generateCoachFeedback(input: CoachInput): string {
   const {
     classification,
@@ -144,51 +352,203 @@ export function generateCoachFeedback(input: CoachInput): string {
     bestReplySan,
     evalAfterDisplay,
     openingName,
+    bestScoreTypeBefore,
+    afterScoreType,
+    bestMoverWin,
+    afterMoverWin,
+    secondGap,
+    ply = 1,
     playedMotifs,
     bestMotifs,
     replyMotifs,
+    bestLineSan,
+    replyLineSan,
+    bestLineTacticalWin,
+    replyLineTacticalWin,
+    hangingPiece,
+    weakenedKingShield,
   } = input;
 
   const highlight = describePlayedHighlight(playedMotifs);
+  const isOnlyMove = secondGap !== null && secondGap !== undefined && secondGap >= 10;
+  const threwWinningEdge =
+    bestMoverWin !== undefined &&
+    afterMoverWin !== undefined &&
+    bestMoverWin >= 75 &&
+    afterMoverWin < 58;
+  const alreadyLost = bestMoverWin !== undefined && bestMoverWin < 22;
+  const walkedIntoMate =
+    afterScoreType === 'mate' && (afterMoverWin === undefined || afterMoverWin < 20);
 
   switch (classification) {
     case 'book':
       return openingName
-        ? `${san} is a standard book move in the ${openingName}.`
+        ? pickVariant(
+            [
+              `${san} is a standard book move in the ${openingName}.`,
+              `${san} follows main-line theory in the ${openingName}.`,
+            ],
+            ply
+          )
         : `${san} follows established opening theory.`;
+
     case 'brilliant':
-      return `${san} is a brilliant sacrifice (${evalAfterDisplay}) that ${highlight ?? 'creates decisive initiative'}.`;
+      return `${san} is a brilliant sacrifice (${evalAfterDisplay}) that ${
+        highlight ?? 'breaks open the position for a decisive initiative'
+      }.`;
+
     case 'great':
-      return `${san} is the only move that preserves the advantage (${evalAfterDisplay})${highlight ? ` and ${highlight}` : ''}.`;
+      return `${san} is the only move that preserves the advantage (${evalAfterDisplay})${
+        highlight ? ` and ${highlight}` : ''
+      }.`;
+
     case 'best':
-      return highlight
-        ? `${san} is the engine's top choice (${evalAfterDisplay}) — ${highlight}.`
-        : `${san} is the engine's top choice (${evalAfterDisplay}).`;
+      if (highlight) {
+        return pickVariant(
+          [
+            `${san} is Stockfish's top choice (${evalAfterDisplay}) — ${highlight}.`,
+            `Great find with ${san} (${evalAfterDisplay}), which ${highlight}.`,
+          ],
+          ply
+        );
+      }
+      return pickVariant(
+        [
+          `${san} is the engine's top choice (${evalAfterDisplay}).`,
+          `${san} keeps optimal pressure and is Stockfish's best move (${evalAfterDisplay}).`,
+        ],
+        ply
+      );
+
     case 'excellent':
-      return `${san} is a strong move${highlight ? ` that ${highlight}` : ''}, nearly matching ${bestSan ?? 'the top line'} (${evalAfterDisplay}).`;
+      return highlight
+        ? `${san} is a strong move that ${highlight}, nearly matching ${bestSan ?? 'the top line'} (${evalAfterDisplay}).`
+        : pickVariant(
+            [
+              `${san} is a very accurate move, closely matching ${bestSan ?? 'the top line'} (${evalAfterDisplay}).`,
+              `${san} keeps the position well under control (${evalAfterDisplay})${
+                bestSan ? `, with ${bestSan} only marginally sharper` : ''
+              }.`,
+            ],
+            ply
+          );
+
     case 'good':
-      return `${san} is a playable move (${evalAfterDisplay})${bestSan ? `, though ${bestSan} was sharper` : ''}.`;
-    case 'inaccuracy':
-      return `${san} is an inaccuracy (${evalAfterDisplay}). ${bestSan ? (bestMotifs?.isTacticalWin ? `${bestSan} offered a stronger tactical chance.` : `${bestSan} kept a tighter grip.`) : ''}`.trim();
-    case 'mistake':
-      return `${san} is a mistake (${evalAfterDisplay}). ${
-        bestSan
-          ? bestMotifs?.isTacticalWin
-            ? `It misses ${describeMissedChance(bestSan, bestMotifs)}`
+      return highlight
+        ? `${san} is a solid move (${evalAfterDisplay}) that ${highlight}${
+            bestSan ? `, though ${bestSan} was slightly more accurate` : ''
+          }.`
+        : `${san} is a playable move (${evalAfterDisplay})${
+            bestSan ? `, though ${bestSan} offered a bit more precision` : ''
+          }.`;
+
+    case 'inaccuracy': {
+      if (weakenedKingShield) {
+        return `${san} is an inaccuracy (${evalAfterDisplay}) that weakens the pawn shield around your castled king. ${
+          bestSan ? `${bestSan} kept safer structure.` : ''
+        }`.trim();
+      }
+      if (playedMotifs?.isEarlyQueenMove) {
+        return `${san} is an inaccuracy (${evalAfterDisplay}) — bringing the queen out early risks losing tempo. ${
+          bestSan ? `Developing with ${bestSan} was stronger.` : ''
+        }`.trim();
+      }
+      if (bestMotifs?.isTacticalWin || bestLineTacticalWin) {
+        return `${san} is an inaccuracy (${evalAfterDisplay}) that passes up ${describeMissedChance(
+          bestSan,
+          bestMotifs,
+          bestLineTacticalWin,
+          bestLineSan
+        )}.`;
+      }
+      return pickVariant(
+        [
+          `${san} is an inaccuracy (${evalAfterDisplay}). ${
+            bestSan ? `${bestSan} kept a tighter grip on the position.` : ''
+          }`,
+          `${san} gives up a bit of initiative (${evalAfterDisplay}). ${
+            bestSan ? `Playing ${bestSan} was more accurate.` : ''
+          }`,
+        ],
+        ply
+      ).trim();
+    }
+
+    case 'mistake': {
+      const reasons: string[] = [];
+      if (hangingPiece) {
+        reasons.push(`leaves your ${hangingPiece.pieceName} on ${hangingPiece.square} vulnerable`);
+      } else if (weakenedKingShield) {
+        reasons.push('creates weaknesses in your king shelter');
+      } else if (threwWinningEdge) {
+        reasons.push('lets a winning advantage slip away');
+      } else if (alreadyLost) {
+        reasons.push('comes in an already difficult position');
+      }
+
+      const reasonClause = reasons.length > 0 ? ` — it ${reasons[0]}` : '';
+      const bestClause = bestSan
+        ? bestMotifs?.isTacticalWin || bestLineTacticalWin
+          ? `It misses ${describeMissedChance(bestSan, bestMotifs, bestLineTacticalWin, bestLineSan)}`
+          : isOnlyMove
+            ? `Only ${bestSan} held the balance`
             : `Playing ${bestSan} kept better control`
-          : ''
-      }${bestReplySan ? `, whereas ${san} ${describeAllowedReply(bestReplySan, replyMotifs)}` : ''}.`.trim();
+        : '';
+      const replyClause = bestReplySan
+        ? `${bestClause ? ', while ' : ''}${san} ${describeAllowedReply(
+            bestReplySan,
+            replyMotifs,
+            replyLineTacticalWin,
+            replyLineSan
+          )}`
+        : '';
+
+      return `${san} is a mistake (${evalAfterDisplay})${reasonClause}.${
+        bestClause || replyClause ? ` ${bestClause}${replyClause}.` : ''
+      }`;
+    }
+
     case 'miss':
-      return input.bestScoreTypeBefore === 'mate'
-        ? `${san} misses a forced checkmate! ${bestSan ? `${bestSan} was winning on the spot.` : ''}`.trim()
-        : `${san} misses ${describeMissedChance(bestSan, bestMotifs)} (${evalAfterDisplay}).`.trim();
-    case 'blunder':
-      return `${san} is a serious blunder (${evalAfterDisplay}). ${
-        bestSan
-          ? bestMotifs?.isTacticalWin
-            ? `It misses ${describeMissedChance(bestSan, bestMotifs)}`
-            : `${bestSan} was needed`
-          : ''
-      }${bestReplySan ? ` — ${san} ${describeAllowedReply(bestReplySan, replyMotifs)}` : ''}.`.trim();
+      if (bestScoreTypeBefore === 'mate') {
+        return `${san} misses a forced checkmate! ${
+          bestSan ? `${bestSan} was winning on the spot.` : ''
+        }`.trim();
+      }
+      return `${san} misses ${describeMissedChance(
+        bestSan,
+        bestMotifs,
+        bestLineTacticalWin,
+        bestLineSan
+      )} (${evalAfterDisplay}), letting a decisive edge slip.`;
+
+    case 'blunder': {
+      if (walkedIntoMate && bestReplySan) {
+        return `${san} is a fatal blunder (${evalAfterDisplay}), walking into forced checkmate after ${bestReplySan}. ${
+          bestSan ? `${bestSan} was required to survive.` : ''
+        }`.trim();
+      }
+      const hangNote = hangingPiece
+        ? ` leaving your ${hangingPiece.pieceName} on ${hangingPiece.square} hanging`
+        : threwWinningEdge
+          ? ' throwing away a winning game'
+          : '';
+      const bestClause = bestSan
+        ? bestMotifs?.isTacticalWin || bestLineTacticalWin
+          ? `It misses ${describeMissedChance(bestSan, bestMotifs, bestLineTacticalWin, bestLineSan)}`
+          : `${bestSan} was needed`
+        : '';
+      const replyClause = bestReplySan
+        ? ` — ${san} ${describeAllowedReply(
+            bestReplySan,
+            replyMotifs,
+            replyLineTacticalWin,
+            replyLineSan
+          )}`
+        : '';
+
+      return `${san} is a serious blunder (${evalAfterDisplay})${
+        hangNote ? `,${hangNote}` : ''
+      }. ${bestClause}${replyClause}.`.trim();
+    }
   }
 }

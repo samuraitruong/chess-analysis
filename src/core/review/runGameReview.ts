@@ -4,9 +4,15 @@ import { getMainLineIds } from '../chess/variationTree';
 import type { EngineEvaluation } from '../engine/types';
 import { computeMoveAccuracy, computeSideStats, detectGamePhase } from './accuracyAndElo';
 import { classifyMove, detectPieceSacrifice } from './classifier';
-import { detectMoveMotifs, generateCoachFeedback } from './coachFeedback';
+import {
+  detectHangingPieceAfterMove,
+  detectLineTacticalWin,
+  detectMoveMotifs,
+  detectWeakenedKingShield,
+  generateCoachFeedback,
+} from './coachFeedback';
 import type { GameReviewSummary, MoveReview } from './types';
-import { computeWinPctLoss, formatEvalDisplay } from './winProbability';
+import { computeWinPctLoss, formatEvalDisplay, getMoverWinPct } from './winProbability';
 
 export interface ReviewAnalyzer {
   analyzePosition: (params: {
@@ -94,10 +100,37 @@ function buildMoveReview(params: {
   const bestReplyUci = afterLine?.uciMoves[0] ?? null;
   const bestReplySan = afterLine?.sanMoves[0] ?? null;
   const evalAfterDisplay = formatEvalDisplay(afterScoreType, afterScore);
+  const phase = detectGamePhase(node.fen, node.ply, isBook);
 
-  const playedMotifs = isBook ? undefined : detectMoveMotifs(prevNode.fen, node.uci);
-  const bestMotifs = !isBook && bestUci ? detectMoveMotifs(prevNode.fen, bestUci) : undefined;
-  const replyMotifs = !isBook && bestReplyUci ? detectMoveMotifs(node.fen, bestReplyUci) : undefined;
+  const bestMoverWin = getMoverWinPct(bestWinPctWhiteBefore, node.turn);
+  const afterMoverWin = getMoverWinPct(winPctWhiteAfter, node.turn);
+  const secondGap =
+    secondBestWinPctWhiteBefore !== null
+      ? computeWinPctLoss(bestWinPctWhiteBefore, secondBestWinPctWhiteBefore, node.turn)
+      : null;
+
+  const playedMotifs = isBook
+    ? undefined
+    : detectMoveMotifs(prevNode.fen, node.uci, node.ply, phase);
+  const bestMotifs =
+    !isBook && bestUci ? detectMoveMotifs(prevNode.fen, bestUci, node.ply, phase) : undefined;
+  const oppTurn = node.turn === 'w' ? 'b' : 'w';
+  const replyMotifs =
+    !isBook && bestReplyUci
+      ? detectMoveMotifs(node.fen, bestReplyUci, node.ply + 1, phase)
+      : undefined;
+  const bestLineTacticalWin =
+    !isBook && bestLineBefore
+      ? detectLineTacticalWin(prevNode.fen, bestLineBefore.uciMoves, node.turn, 3)
+      : false;
+  const replyLineTacticalWin =
+    !isBook && afterLine
+      ? detectLineTacticalWin(node.fen, afterLine.uciMoves, oppTurn, 3)
+      : false;
+  const hangingPiece = !isBook ? detectHangingPieceAfterMove(node.fen, node.turn) : null;
+  const weakenedKingShield = !isBook
+    ? detectWeakenedKingShield(prevNode.fen, node.uci, node.turn, phase)
+    : false;
 
   return {
     nodeId: node.id,
@@ -116,7 +149,7 @@ function buildMoveReview(params: {
     winPctLoss,
     cpLoss,
     accuracy: isBook ? 100 : computeMoveAccuracy(winPctLoss),
-    phase: detectGamePhase(node.fen, node.ply, isBook),
+    phase,
     coachText: generateCoachFeedback({
       classification,
       san: node.san,
@@ -126,6 +159,19 @@ function buildMoveReview(params: {
       openingName: opening?.name ?? null,
       bestScoreTypeBefore,
       bestScoreBefore,
+      afterScoreType,
+      afterScore,
+      bestMoverWin,
+      afterMoverWin,
+      secondGap,
+      ply: node.ply,
+      phase,
+      bestLineSan: bestLineBefore?.sanMoves.slice(0, 3),
+      replyLineSan: afterLine?.sanMoves.slice(0, 3),
+      bestLineTacticalWin,
+      replyLineTacticalWin,
+      hangingPiece,
+      weakenedKingShield,
       playedMotifs,
       bestMotifs,
       replyMotifs,

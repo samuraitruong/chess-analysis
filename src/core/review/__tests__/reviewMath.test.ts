@@ -8,7 +8,13 @@ import {
   detectGamePhase,
   estimatePerformanceElo,
 } from '../accuracyAndElo';
-import { generateCoachFeedback, detectMoveMotifs } from '../coachFeedback';
+import {
+  detectHangingPieceAfterMove,
+  detectLineTacticalWin,
+  detectMoveMotifs,
+  detectWeakenedKingShield,
+  generateCoachFeedback,
+} from '../coachFeedback';
 import type { MoveReview } from '../types';
 
 describe('reviewMath', () => {
@@ -338,5 +344,30 @@ describe('reviewMath', () => {
         bestMotifs: forkMotifs,
       })
     ).toContain('tactical fork with Nc7+');
+
+    // Hanging piece detection: queen on d4 attacked by knight on c6
+    const hangingQueenFen = 'rnb1kbnr/pppp1ppp/2n5/8/3Q4/8/PPPPPPPP/RNB1KBNR b KQkq - 0 4';
+    const hanging = detectHangingPieceAfterMove(hangingQueenFen, 'w');
+    expect(hanging).toEqual({ pieceName: 'queen', square: 'd4' });
+    expect(
+      generateCoachFeedback({
+        classification: 'blunder',
+        san: 'Qd4',
+        bestSan: 'Nf3',
+        bestReplySan: 'Nxd4',
+        evalAfterDisplay: '-8.5',
+        openingName: null,
+        bestScoreTypeBefore: 'cp',
+        bestScoreBefore: 20,
+        hangingPiece: hanging,
+      })
+    ).toContain('queen on d4 hanging');
+
+    // Stockfish PV multi-ply tactical swing
+    expect(detectLineTacticalWin(forkFen, ['d5c7', 'e8d8', 'c7a8'], 'w', 3)).toBe(true);
+
+    // Weakened king shield detection
+    const castledFen = 'r1bq1rk1/ppp2ppp/2n2n2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 8';
+    expect(detectWeakenedKingShield(castledFen, 'g2g4', 'w', 'middlegame')).toBe(true);
   });
 });
