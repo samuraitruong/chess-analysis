@@ -82,9 +82,10 @@ function buildFen(pieces: Record<string, string>, turn: 'w' | 'b', castling: str
   return `${placement} ${turn} ${validCastling || '-'} - 0 1`;
 }
 
-/** Interactive click-to-place/erase board position editor that loads custom FENs into analysis. */
+/** Interactive click-to-place/erase and drag-to-move board position editor that loads custom FENs into analysis. */
 export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
   const loadTree = useAnalysisStore((s) => s.loadTree);
+  const setMode = useAnalysisStore((s) => s.setMode);
   const [pieces, setPieces] = useState<Record<string, string>>(() => boardFromFen(STANDARD_FEN));
   const [selectedTool, setSelectedTool] = useState<string>('erase');
   const [turn, setTurn] = useState<'w' | 'b'>('w');
@@ -96,6 +97,7 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
     try {
       const tree = createTreeFromFen(previewFen, { Event: 'Custom Position' });
       loadTree(tree, 'setup');
+      setMode('analysis');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Position is not a legal chess FEN.');
@@ -105,11 +107,25 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
   return (
     <div className="space-y-3">
       <div className="grid sm:grid-cols-[240px_1fr] gap-3 items-start">
-        <div className="w-60 aspect-square rounded-lg overflow-hidden border border-slate-700">
+        <div className="w-full max-w-[280px] mx-auto sm:mx-0 sm:w-60 aspect-square rounded-lg overflow-hidden border border-slate-700">
           <Chessboard
             options={{
               position: previewFen,
-              allowDragging: false,
+              allowDragging: true,
+              onPieceDrop: ({ sourceSquare, targetSquare }) => {
+                setError(null);
+                setPieces((prev) => {
+                  const moving = prev[sourceSquare];
+                  if (!moving) return prev;
+                  const next = { ...prev };
+                  delete next[sourceSquare];
+                  if (targetSquare) {
+                    next[targetSquare] = moving;
+                  }
+                  return next;
+                });
+                return true;
+              },
               onSquareClick: ({ square }) => {
                 setError(null);
                 setPieces((prev) => {
