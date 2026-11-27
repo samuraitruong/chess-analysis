@@ -26,7 +26,7 @@ export function EngineSettingsPopover() {
       </button>
 
       {open && (
-        <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-80 max-h-[calc(100vh-5rem)] overflow-y-auto z-50 bg-[#171A21] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 text-xs">
+        <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-80 max-h-[calc(100vh-5rem)] overflow-y-auto z-50 bg-[#171A21] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3.5 sm:space-y-3 text-sm sm:text-xs">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm text-slate-100">Stockfish & Board Settings</h3>
             <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-white">
@@ -85,7 +85,7 @@ export function EngineSettingsPopover() {
               <select
                 value={settings.reviewDepth}
                 onChange={(e) => void update({ reviewDepth: Number(e.target.value) as 12 | 16 | 18 | 20 })}
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-2 sm:px-2 sm:py-1 text-sm sm:text-xs text-slate-100"
               >
                 <option value={12}>Fast (12)</option>
                 <option value={16}>Balanced (16)</option>
@@ -101,7 +101,7 @@ export function EngineSettingsPopover() {
                 onChange={(e) =>
                   void update({ hashMb: Number(e.target.value) as 16 | 32 | 64 | 128 | 256 })
                 }
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-2 sm:px-2 sm:py-1 text-sm sm:text-xs text-slate-100"
               >
                 {[16, 32, 64, 128, 256].map((h) => (
                   <option key={h} value={h}>
@@ -130,12 +130,12 @@ export function EngineSettingsPopover() {
             />
           </label>
 
-          <label className="block space-y-1">
+          <label className="block space-y-1.5">
             <span className="text-slate-300">Board Theme</span>
             <select
               value={settings.boardTheme}
               onChange={(e) => void update({ boardTheme: e.target.value as BoardThemeId })}
-              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+              className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-2 sm:px-2 sm:py-1.5 text-sm sm:text-xs text-slate-100"
             >
               {Object.entries(BOARD_THEMES).map(([id, theme]) => (
                 <option key={id} value={id}>
@@ -145,14 +145,14 @@ export function EngineSettingsPopover() {
             </select>
           </label>
 
-          <div className="flex flex-col gap-1.5 pt-1">
+          <div className="flex flex-col gap-2.5 sm:gap-1.5 pt-1">
             <label className="flex items-center justify-between text-slate-300">
               <span>Show Engine Arrows</span>
               <input
                 type="checkbox"
                 checked={settings.showArrows}
                 onChange={(e) => void update({ showArrows: e.target.checked })}
-                className="accent-emerald-500"
+                className="w-4 h-4 accent-emerald-500"
               />
             </label>
             <label className="flex items-center justify-between text-slate-300">
@@ -161,7 +161,7 @@ export function EngineSettingsPopover() {
                 type="checkbox"
                 checked={settings.showThreat}
                 onChange={(e) => void update({ showThreat: e.target.checked })}
-                className="accent-emerald-500"
+                className="w-4 h-4 accent-emerald-500"
               />
             </label>
             <label className="flex items-center justify-between text-slate-300">
@@ -170,7 +170,7 @@ export function EngineSettingsPopover() {
                 type="checkbox"
                 checked={settings.soundEnabled}
                 onChange={(e) => void update({ soundEnabled: e.target.checked })}
-                className="accent-emerald-500"
+                className="w-4 h-4 accent-emerald-500"
               />
             </label>
           </div>
