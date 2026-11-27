@@ -6,6 +6,7 @@ export interface ClassifyMoveInput {
   isBook: boolean;
   playedUci: string;
   bestUci: string | null;
+  topMovesUci?: string[];
   turn: 'w' | 'b';
   bestWinPctWhiteBefore: number;
   secondBestWinPctWhiteBefore: number | null;
@@ -90,10 +91,13 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   const bestMoverWin = getMoverWinPct(input.bestWinPctWhiteBefore, input.turn);
   const afterMoverWin = getMoverWinPct(input.winPctWhiteAfter, input.turn);
   const isBestMove = input.bestUci !== null && input.playedUci === input.bestUci;
+  const isInTop3 = input.topMovesUci
+    ? input.topMovesUci.slice(0, 3).includes(input.playedUci)
+    : true;
 
   if (
     input.isPieceSacrifice &&
-    (isBestMove || delta <= 0.5) &&
+    (isBestMove || delta <= 0.3) &&
     bestMoverWin < 82 &&
     bestMoverWin >= 35 &&
     afterMoverWin >= 50
@@ -102,7 +106,7 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   }
 
   if (
-    (isBestMove || delta <= 0.5) &&
+    (isBestMove || delta <= 0.3) &&
     input.secondBestWinPctWhiteBefore !== null
   ) {
     const secondGap = computeWinPctLoss(
@@ -115,19 +119,20 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
     }
   }
 
-  if (isBestMove || delta <= 0.5) return 'best';
+  if (isBestMove || delta <= 0.3) return 'best';
 
   if (
-    (bestMoverWin >= 80 || input.bestScoreTypeBefore === 'mate') &&
-    afterMoverWin < 65 &&
-    afterMoverWin >= 40
+    (bestMoverWin >= 75 || input.bestScoreTypeBefore === 'mate') &&
+    afterMoverWin < 60 &&
+    afterMoverWin >= 35
   ) {
     return 'miss';
   }
 
-  if (delta > 20) return 'blunder';
-  if (delta > 10) return 'mistake';
-  if (delta > 5) return 'inaccuracy';
-  if (delta > 2) return 'good';
+  if (delta > 14) return 'blunder';
+  if (delta > 7) return 'mistake';
+  if (delta > 3) return 'inaccuracy';
+  if (!isInTop3 && delta > 2) return 'inaccuracy';
+  if (delta > 1.2 || (!isInTop3 && delta > 0.8)) return 'good';
   return 'excellent';
 }

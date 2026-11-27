@@ -60,6 +60,9 @@ describe('ReviewSummaryCard', () => {
     expect(screen.getByText('~2350')).toBeInTheDocument();
     expect(screen.getByText('~1425')).toBeInTheDocument();
     expect(screen.getByText(/C50.*Italian Game/)).toBeInTheDocument();
+    expect(screen.getByText('Book')).toBeInTheDocument();
+    expect(screen.getByText('Excellent')).toBeInTheDocument();
+    expect(screen.getByText('Good')).toBeInTheDocument();
   });
 
   it('jumps and cycles through matching moves when clicking a classification count', () => {

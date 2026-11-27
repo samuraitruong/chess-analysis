@@ -8,7 +8,7 @@ import {
   detectGamePhase,
   estimatePerformanceElo,
 } from '../accuracyAndElo';
-import { generateCoachFeedback } from '../coachFeedback';
+import { generateCoachFeedback, detectMoveMotifs } from '../coachFeedback';
 import type { MoveReview } from '../types';
 
 describe('reviewMath', () => {
@@ -126,12 +126,13 @@ describe('reviewMath', () => {
     };
 
     expect(classifyMove({ ...base, playedUci: 'e2e4', winPctWhiteAfter: 60 })).toBe('best');
-    expect(classifyMove({ ...base, winPctWhiteAfter: 59.5 })).toBe('best'); // delta 0.5
-    expect(classifyMove({ ...base, winPctWhiteAfter: 58 })).toBe('excellent'); // delta 2
-    expect(classifyMove({ ...base, winPctWhiteAfter: 55 })).toBe('good'); // delta 5
-    expect(classifyMove({ ...base, winPctWhiteAfter: 50 })).toBe('inaccuracy'); // delta 10
-    expect(classifyMove({ ...base, winPctWhiteAfter: 40 })).toBe('mistake'); // delta 20
-    expect(classifyMove({ ...base, winPctWhiteAfter: 39.9 })).toBe('blunder'); // delta > 20
+    expect(classifyMove({ ...base, winPctWhiteAfter: 59.7 })).toBe('best'); // delta 0.3
+    expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'a2a3'], winPctWhiteAfter: 59 })).toBe('excellent'); // delta 1.0 in top 3
+    expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'a2a3'], winPctWhiteAfter: 57.5 })).toBe('good'); // delta 2.5 in top 3
+    expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'd2d4', 'c2c4'], winPctWhiteAfter: 57.5 })).toBe('inaccuracy'); // delta 2.5 outside top 3
+    expect(classifyMove({ ...base, winPctWhiteAfter: 53 })).toBe('inaccuracy'); // delta 7
+    expect(classifyMove({ ...base, winPctWhiteAfter: 46 })).toBe('mistake'); // delta 14
+    expect(classifyMove({ ...base, winPctWhiteAfter: 45.9 })).toBe('blunder'); // delta > 14
 
     // Mate missed into balanced position
     expect(
@@ -318,5 +319,24 @@ describe('reviewMath', () => {
         bestScoreBefore: 1,
       })
     ).toContain('checkmate');
+
+    // Tactical motif detection: knight fork on c7+ attacking king and rook
+    const forkFen = 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1';
+    const forkMotifs = detectMoveMotifs(forkFen, 'd5c7');
+    expect(forkMotifs.isFork).toBe(true);
+    expect(forkMotifs.isTacticalWin).toBe(true);
+    expect(
+      generateCoachFeedback({
+        classification: 'miss',
+        san: 'Be2',
+        bestSan: 'Nc7+',
+        bestReplySan: null,
+        evalAfterDisplay: '+0.4',
+        openingName: null,
+        bestScoreTypeBefore: 'cp',
+        bestScoreBefore: 450,
+        bestMotifs: forkMotifs,
+      })
+    ).toContain('tactical fork with Nc7+');
   });
 });

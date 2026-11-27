@@ -4,7 +4,7 @@ import { getMainLineIds } from '../chess/variationTree';
 import type { EngineEvaluation } from '../engine/types';
 import { computeMoveAccuracy, computeSideStats, detectGamePhase } from './accuracyAndElo';
 import { classifyMove, detectPieceSacrifice } from './classifier';
-import { generateCoachFeedback } from './coachFeedback';
+import { detectMoveMotifs, generateCoachFeedback } from './coachFeedback';
 import type { GameReviewSummary, MoveReview } from './types';
 import { computeWinPctLoss, formatEvalDisplay } from './winProbability';
 
@@ -22,7 +22,7 @@ export interface ReviewEvalCache {
   set: (evaluation: EngineEvaluation) => Promise<void>;
 }
 
-const REVIEW_MULTI_PV = 2;
+const REVIEW_MULTI_PV = 3;
 const MATE_CP_EQUIVALENT = 1200;
 
 function toWhiteEffectiveCp(
@@ -60,11 +60,16 @@ function buildMoveReview(params: {
   const isBook = opening !== null && node.ply <= opening.lastBookPly;
   const isPieceSacrifice = !isBook && detectPieceSacrifice(prevNode.fen, node.uci, node.turn);
   const bestUci = evalBefore.bestMoveUci ?? bestLineBefore?.uciMoves[0] ?? null;
+  const topMovesUci = evalBefore.lines
+    .slice(0, 3)
+    .map((line) => line.uciMoves[0])
+    .filter((u): u is string => Boolean(u));
 
   const classification = classifyMove({
     isBook,
     playedUci: node.uci,
     bestUci,
+    topMovesUci,
     turn: node.turn,
     bestWinPctWhiteBefore,
     secondBestWinPctWhiteBefore,
@@ -86,8 +91,13 @@ function buildMoveReview(params: {
   const cpLoss = Math.max(0, signedBefore - signedAfter);
 
   const bestSan = bestLineBefore?.sanMoves[0] ?? null;
+  const bestReplyUci = afterLine?.uciMoves[0] ?? null;
   const bestReplySan = afterLine?.sanMoves[0] ?? null;
   const evalAfterDisplay = formatEvalDisplay(afterScoreType, afterScore);
+
+  const playedMotifs = isBook ? undefined : detectMoveMotifs(prevNode.fen, node.uci);
+  const bestMotifs = !isBook && bestUci ? detectMoveMotifs(prevNode.fen, bestUci) : undefined;
+  const replyMotifs = !isBook && bestReplyUci ? detectMoveMotifs(node.fen, bestReplyUci) : undefined;
 
   return {
     nodeId: node.id,
@@ -116,6 +126,9 @@ function buildMoveReview(params: {
       openingName: opening?.name ?? null,
       bestScoreTypeBefore,
       bestScoreBefore,
+      playedMotifs,
+      bestMotifs,
+      replyMotifs,
     }),
     evalAfterDisplay,
   };
