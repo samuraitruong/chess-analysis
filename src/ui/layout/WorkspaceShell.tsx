@@ -46,7 +46,7 @@ export function WorkspaceShell() {
           <AnalysisBoard />
         </section>
 
-        <aside className="min-h-[420px] lg:min-h-0 flex flex-col overflow-hidden">
+        <aside className="min-h-[360px] lg:min-h-0 flex flex-col lg:overflow-hidden">
           {mode === 'review' && <ReviewPanel />}
           {mode === 'analysis' && <AnalysisPanel />}
           {mode === 'play' && <PlayVsBotPanel />}

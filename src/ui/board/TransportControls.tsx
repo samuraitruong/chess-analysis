@@ -48,14 +48,14 @@ export function TransportControls() {
   };
 
   return (
-    <div className="flex items-center justify-between gap-2 px-2 py-2 bg-[#171A21] border border-slate-800 rounded-lg">
+    <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2 px-2 py-2 bg-[#171A21] border border-slate-800 rounded-lg">
       <div className="flex items-center gap-1">
         <button
           type="button"
           onClick={jumpStart}
           title="First move (↑)"
           aria-label="First move"
-          className="p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
+          className="p-2.5 sm:p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
         >
           <ChevronFirst className="w-4 h-4" />
         </button>
@@ -64,7 +64,7 @@ export function TransportControls() {
           onClick={() => stepMove(-1)}
           title="Previous move (←)"
           aria-label="Previous move"
-          className="p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
+          className="p-2.5 sm:p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -73,7 +73,7 @@ export function TransportControls() {
           onClick={toggleAutoPlay}
           title="Play / Pause (Space)"
           aria-label="Play / Pause"
-          className="p-2 rounded-md bg-slate-800 hover:bg-slate-700 text-emerald-400 transition-colors"
+          className="p-2.5 sm:p-2 rounded-md bg-slate-800 hover:bg-slate-700 text-emerald-400 transition-colors"
         >
           {autoPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
         </button>
@@ -82,7 +82,7 @@ export function TransportControls() {
           onClick={() => stepMove(1)}
           title="Next move (→)"
           aria-label="Next move"
-          className="p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
+          className="p-2.5 sm:p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -91,7 +91,7 @@ export function TransportControls() {
           onClick={jumpEnd}
           title="Last move (↓)"
           aria-label="Last move"
-          className="p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
+          className="p-2.5 sm:p-2 rounded-md hover:bg-slate-800 text-slate-300 transition-colors"
         >
           <ChevronLast className="w-4 h-4" />
         </button>

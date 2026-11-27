@@ -24,16 +24,16 @@ export function TopBar({
   ];
 
   return (
-    <header className="h-14 px-4 border-b border-slate-800 bg-[#14171D] flex items-center justify-between gap-3 shrink-0">
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="px-3 py-2.5 md:h-14 md:py-0 md:px-4 border-b border-slate-800 bg-[#14171D] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-3 shrink-0">
+      <div className="flex items-center gap-2.5 min-w-0">
         <div className="flex items-center gap-2 font-bold text-slate-100 text-sm sm:text-base">
-          <span className="w-8 h-8 rounded-lg bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+          <span className="w-8 h-8 rounded-lg bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
             <Crown className="w-4 h-4" />
           </span>
           <span className="truncate">Grandmaster Studio</span>
         </div>
 
-        <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-slate-800/90 text-slate-300 border border-slate-700">
+        <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-slate-800/90 text-slate-300 border border-slate-700 shrink-0">
           <span
             className={`w-1.5 h-1.5 rounded-full ${
               engineStatus === 'error'
@@ -47,7 +47,7 @@ export function TopBar({
         </span>
       </div>
 
-      <nav className="flex items-center bg-[#0F1115] p-1 rounded-xl border border-slate-800">
+      <nav className="order-last w-full md:order-none md:w-auto grid grid-cols-3 md:flex items-center gap-1 bg-[#0F1115] p-1 rounded-xl border border-slate-800">
         {modes.map((m) => {
           const Icon = m.icon;
           const active = mode === m.id;
@@ -58,50 +58,50 @@ export function TopBar({
               aria-label={m.label}
               aria-pressed={active}
               onClick={() => setMode(m.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              className={`px-2.5 py-2.5 md:px-3 md:py-1.5 rounded-lg text-xs sm:text-sm md:text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                 active
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{m.label}</span>
+              <Icon className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
+              <span className="truncate">{m.label}</span>
             </button>
           );
         })}
       </nav>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           aria-label="Save Game"
           onClick={() => void saveCurrentGame()}
-          className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+          className={`px-2.5 py-2 md:py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
             hasUnsavedChanges
               ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40'
               : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
           }`}
         >
-          {hasUnsavedChanges ? <Save className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5 text-emerald-400" />}
-          <span className="hidden md:inline">{hasUnsavedChanges ? 'Save' : 'Saved'}</span>
+          {hasUnsavedChanges ? <Save className="w-4 h-4 md:w-3.5 md:h-3.5" /> : <Check className="w-4 h-4 md:w-3.5 md:h-3.5 text-emerald-400" />}
+          <span className="hidden sm:inline">{hasUnsavedChanges ? 'Save' : 'Saved'}</span>
         </button>
         <button
           type="button"
           aria-label="Import Game"
           onClick={onOpenImport}
-          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
+          className="px-3 py-2 md:py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
         >
-          <FolderOpen className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Import Game</span>
+          <FolderOpen className="w-4 h-4 md:w-3.5 md:h-3.5" />
+          <span className="hidden xs:inline sm:inline">Import</span>
         </button>
         <button
           type="button"
           aria-label="History"
           onClick={onOpenHistory}
-          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
+          className="px-2.5 py-2 md:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
         >
-          <History className="w-3.5 h-3.5" />
-          <span className="hidden md:inline">History</span>
+          <History className="w-4 h-4 md:w-3.5 md:h-3.5" />
+          <span className="hidden sm:inline">History</span>
         </button>
         <EngineSettingsPopover />
       </div>
