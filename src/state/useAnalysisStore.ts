@@ -407,6 +407,8 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
             const afterBotChess = new Chess(playedNode.fen);
             if (afterBotChess.isGameOver()) {
               finalizeBotGame(afterBotChess);
+            } else {
+              void persistCurrentGame();
             }
           }
         } else {
@@ -548,6 +550,9 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
             });
           }
         } else {
+          const prevMode = get().mode;
+          const curTree = get().tree;
+          const hasMoves = (curTree.nodes[curTree.rootId]?.childrenIds.length ?? 0) > 0;
           botAbort?.abort();
           botAbort = null;
           set((s) => ({
@@ -558,6 +563,9 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
             retryState: mode === 'review' ? s.retryState : INITIAL_RETRY_STATE,
             botState: { ...s.botState, active: false, thinking: false },
           }));
+          if (prevMode === 'play' && hasMoves) {
+            void persistCurrentGame();
+          }
           void triggerLiveAnalysis();
         }
       },
@@ -696,6 +704,7 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         });
 
         if (s.botState.active) {
+          void persistCurrentGame();
           void maybePlayBotMove();
         } else {
           void triggerLiveAnalysis();
@@ -1033,7 +1042,12 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       stopBotGame() {
         botAbort?.abort();
         botAbort = null;
+        const curTree = get().tree;
+        const hasMoves = (curTree.nodes[curTree.rootId]?.childrenIds.length ?? 0) > 0;
         set((s) => ({ botState: { ...s.botState, active: false, thinking: false } }));
+        if (hasMoves) {
+          void persistCurrentGame();
+        }
       },
 
       toggleAutoPlay() {

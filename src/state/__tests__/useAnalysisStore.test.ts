@@ -820,4 +820,34 @@ describe('useAnalysisStore', () => {
     });
     expect(store.getState().botState.lastResultMessage).toContain('1250 → 1200');
   });
+
+  it('persists bot games to savedGames history when moves are played or mode/game stops', async () => {
+    const saved: Parameters<typeof gameStorage.save>[0][] = [];
+    vi.spyOn(gameStorage, 'save').mockImplementation(async (rec) => {
+      const idx = saved.findIndex((r) => r.id === rec.id);
+      if (idx >= 0) saved[idx] = rec;
+      else saved.unshift(rec);
+    });
+    vi.spyOn(gameStorage, 'list').mockImplementation(async () => saved);
+
+    const engine = createMockEngine();
+    engine.findBotMove.mockResolvedValueOnce('e7e5');
+    const store = createAnalysisStore({ engine: engine as never });
+
+    await store.getState().startBotGame('w', 1350);
+    expect(store.getState().playBoardMove('e2', 'e4')).toBe(true);
+    await flushMicrotasks();
+
+    const botGameId = store.getState().gameId;
+    expect(store.getState().savedGames.some((g) => g.id === botGameId)).toBe(true);
+    const savedRecord = store.getState().savedGames.find((g) => g.id === botGameId);
+    expect(savedRecord?.black).toContain('Stockfish (1350)');
+    expect(savedRecord?.tree.nodes[savedRecord.tree.rootId].childrenIds.length).toBeGreaterThan(0);
+
+    // Stopping bot game or switching to review keeps the bot game persisted
+    store.getState().stopBotGame();
+    store.getState().setMode('review');
+    await flushMicrotasks();
+    expect(store.getState().savedGames.some((g) => g.id === botGameId)).toBe(true);
+  });
 });
