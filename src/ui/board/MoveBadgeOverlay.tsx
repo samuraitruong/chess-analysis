@@ -7,7 +7,7 @@ export function MoveBadgeOverlay({ classification }: { classification: MoveClass
   return (
     <span
       title={meta.label}
-      className={`absolute top-0.5 right-0.5 z-20 w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-full flex items-center justify-center text-xs sm:text-sm lg:text-base font-black tracking-tight leading-none text-white shadow-lg ring-2 ring-[#0F1115] pointer-events-none ${meta.bg}`}
+      className={`absolute top-0.5 right-0.5 z-20 w-4 h-4 sm:w-6 sm:h-6 lg:w-7 lg:h-7 rounded-full flex items-center justify-center text-[9px] sm:text-xs lg:text-sm font-black tracking-tight leading-none text-white shadow-md pointer-events-none ${meta.bg}`}
     >
       {meta.symbol}
     </span>
