@@ -189,47 +189,64 @@ export async function runGameReview(params: {
   tree: VariationTree;
   depth: number;
   analyzer: ReviewAnalyzer;
+  analyzers?: ReviewAnalyzer[];
   cache?: ReviewEvalCache;
   signal?: AbortSignal;
   onProgress?: (completed: number, total: number) => void;
 }): Promise<GameReviewSummary> {
-  const { tree, depth, analyzer, cache, signal, onProgress } = params;
+  const { tree, depth, analyzer, analyzers, cache, signal, onProgress } = params;
   const mainIds = getMainLineIds(tree);
   const nodes = mainIds.map((id) => tree.nodes[id]);
   const total = nodes.length;
-
   const opening = detectGameOpening(nodes);
-  const evals: EngineEvaluation[] = [];
-  for (let i = 0; i < nodes.length; i++) {
-    if (signal?.aborted) {
-      throw new Error('Game review cancelled');
-    }
-    const node = nodes[i];
-    const isBookPly = opening !== null && node.ply < opening.lastBookPly;
-    const phase = detectGamePhase(node.fen, node.ply, isBookPly);
-    const effectiveDepth = isBookPly
-      ? Math.min(depth, 10)
-      : phase === 'endgame'
-        ? Math.min(depth, 12)
-        : depth;
-    const maxTimeMs = isBookPly ? 250 : phase === 'endgame' ? 450 : 900;
 
-    let ev = cache ? await cache.get(node.fen, effectiveDepth, REVIEW_MULTI_PV) : null;
-    if (!ev) {
-      ev = await analyzer.analyzePosition({
-        fen: node.fen,
-        depth: effectiveDepth,
-        multiPv: REVIEW_MULTI_PV,
-        maxTimeMs,
-        signal,
-      });
-      if (cache) {
-        await cache.set(ev);
+  const pool = analyzers && analyzers.length > 0 ? analyzers : [analyzer];
+  const workerCount = Math.min(pool.length, Math.max(1, total));
+  const evals: EngineEvaluation[] = new Array(total);
+  let nextIndex = 0;
+  let completed = 0;
+
+  const runWorker = async (workerAnalyzer: ReviewAnalyzer) => {
+    while (true) {
+      if (signal?.aborted) {
+        throw new Error('Game review cancelled');
       }
+      const i = nextIndex;
+      if (i >= total) return;
+      nextIndex += 1;
+
+      const node = nodes[i];
+      const isBookPly = opening !== null && node.ply < opening.lastBookPly;
+      const phase = detectGamePhase(node.fen, node.ply, isBookPly);
+      const effectiveDepth = isBookPly
+        ? Math.min(depth, 10)
+        : phase === 'endgame'
+          ? Math.min(depth, 12)
+          : depth;
+      const maxTimeMs = isBookPly ? 250 : phase === 'endgame' ? 450 : 900;
+
+      let ev = cache ? await cache.get(node.fen, effectiveDepth, REVIEW_MULTI_PV) : null;
+      if (!ev) {
+        ev = await workerAnalyzer.analyzePosition({
+          fen: node.fen,
+          depth: effectiveDepth,
+          multiPv: REVIEW_MULTI_PV,
+          maxTimeMs,
+          signal,
+        });
+        if (cache) {
+          await cache.set(ev);
+        }
+      }
+      evals[i] = ev;
+      completed += 1;
+      onProgress?.(completed, total);
     }
-    evals.push(ev);
-    onProgress?.(i + 1, total);
-  }
+  };
+
+  await Promise.all(
+    Array.from({ length: workerCount }, (_, idx) => runWorker(pool[idx]))
+  );
 
   const reviews: MoveReview[] = [];
 

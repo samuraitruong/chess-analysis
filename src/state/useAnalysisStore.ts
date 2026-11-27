@@ -885,11 +885,24 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           lastError: null,
         }));
 
+        const extraWorkers: EngineClient[] = [];
         try {
+          if (!deps?.engine && typeof Worker !== 'undefined' && mainIds.length > 4) {
+            const cores =
+              typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
+            const desiredTotalWorkers = Math.min(3, Math.max(2, Math.floor(cores / 2)));
+            for (let w = 1; w < desiredTotalWorkers; w++) {
+              const workerClient = new EngineClient();
+              extraWorkers.push(workerClient);
+              void workerClient.configure({ threads: 1, hashMb: 32, multiPv: 3 }).catch(() => {});
+            }
+          }
+
           const summary = await runGameReview({
             tree: s.tree,
             depth: s.engineSettings.reviewDepth,
             analyzer: engine,
+            analyzers: [engine, ...extraWorkers],
             cache: evalCacheAdapter,
             signal,
             onProgress: (completed, total) => {
@@ -934,6 +947,10 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
                 ? err.message
                 : null,
           });
+        } finally {
+          for (const extra of extraWorkers) {
+            extra.dispose();
+          }
         }
       },
 

@@ -179,4 +179,26 @@ describe('runGameReview', () => {
     expect(mateMove.cpLoss).toBe(0);
     expect(mateMove.evalAfterDisplay).toBe('#');
   });
+
+  it('distributes review positions across multiple parallel analyzers', async () => {
+    const tree = createTreeFromPgn('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+    const workerA = vi.fn(async ({ fen, depth }: { fen: string; depth: number }) =>
+      makeEval(fen, depth)
+    );
+    const workerB = vi.fn(async ({ fen, depth }: { fen: string; depth: number }) =>
+      makeEval(fen, depth)
+    );
+
+    const summary = await runGameReview({
+      tree,
+      depth: 12,
+      analyzer: { analyzePosition: workerA },
+      analyzers: [{ analyzePosition: workerA }, { analyzePosition: workerB }],
+    });
+
+    expect(summary.moves).toHaveLength(6);
+    expect(workerA.mock.calls.length).toBeGreaterThan(0);
+    expect(workerB.mock.calls.length).toBeGreaterThan(0);
+    expect(workerA.mock.calls.length + workerB.mock.calls.length).toBe(7);
+  });
 });
