@@ -87,7 +87,7 @@ describe('runGameReview', () => {
 
     expect(summary.moves).toHaveLength(2);
     expect(getCached).toHaveBeenCalledTimes(3);
-    expect(getCached).toHaveBeenCalledWith(rootFen, 12, 3);
+    expect(getCached).toHaveBeenCalledWith(rootFen, 10, 3);
     expect(analyzePosition).toHaveBeenCalledTimes(2);
     expect(setCached).toHaveBeenCalledTimes(2);
   });

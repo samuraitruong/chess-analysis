@@ -375,6 +375,7 @@ export class EngineClient {
     targetDepth: number;
     multiPv: number;
     goCommand: string;
+    maxTimeMs?: number;
     onProgress?: (evaluation: EngineEvaluation) => void;
     signal?: AbortSignal;
   }): Promise<EngineEvaluation> {
@@ -396,15 +397,27 @@ export class EngineClient {
       };
       this.activeSearch = search;
 
+      const timer =
+        params.maxTimeMs && params.maxTimeMs > 0
+          ? setTimeout(() => {
+              if (this.activeSearch === search && !search.aborted) {
+                this.send('stop');
+              }
+            }, params.maxTimeMs)
+          : null;
+
+      const onAbort = () => {
+        if (this.activeSearch === search) {
+          void this.stopCurrent().catch(() => {});
+        }
+      };
       if (params.signal) {
-        const onAbort = () => {
-          if (this.activeSearch === search) {
-            void this.stopCurrent().catch(() => {});
-          }
-        };
         params.signal.addEventListener('abort', onAbort, { once: true });
-        search.cleanupAbort = () => params.signal?.removeEventListener('abort', onAbort);
       }
+      search.cleanupAbort = () => {
+        if (timer) clearTimeout(timer);
+        if (params.signal) params.signal.removeEventListener('abort', onAbort);
+      };
 
       this.send(`position fen ${params.fen}`);
       this.send(params.goCommand);
@@ -415,6 +428,7 @@ export class EngineClient {
     fen: string;
     depth: number;
     multiPv: number;
+    maxTimeMs?: number;
     onProgress?: (evaluation: EngineEvaluation) => void;
     signal?: AbortSignal;
   }): Promise<EngineEvaluation> {
@@ -453,6 +467,7 @@ export class EngineClient {
         targetDepth: params.depth,
         multiPv: params.multiPv,
         goCommand: `go depth ${params.depth}`,
+        maxTimeMs: params.maxTimeMs,
         onProgress: params.onProgress,
         signal: params.signal,
       });

@@ -19,6 +19,7 @@ export interface ReviewAnalyzer {
     fen: string;
     depth: number;
     multiPv: number;
+    maxTimeMs?: number;
     signal?: AbortSignal;
   }) => Promise<EngineEvaluation>;
 }
@@ -197,18 +198,29 @@ export async function runGameReview(params: {
   const nodes = mainIds.map((id) => tree.nodes[id]);
   const total = nodes.length;
 
+  const opening = detectGameOpening(nodes);
   const evals: EngineEvaluation[] = [];
   for (let i = 0; i < nodes.length; i++) {
     if (signal?.aborted) {
       throw new Error('Game review cancelled');
     }
     const node = nodes[i];
-    let ev = cache ? await cache.get(node.fen, depth, REVIEW_MULTI_PV) : null;
+    const isBookPly = opening !== null && node.ply < opening.lastBookPly;
+    const phase = detectGamePhase(node.fen, node.ply, isBookPly);
+    const effectiveDepth = isBookPly
+      ? Math.min(depth, 10)
+      : phase === 'endgame'
+        ? Math.min(depth, 14)
+        : depth;
+    const maxTimeMs = isBookPly ? 350 : phase === 'endgame' ? 700 : 1200;
+
+    let ev = cache ? await cache.get(node.fen, effectiveDepth, REVIEW_MULTI_PV) : null;
     if (!ev) {
       ev = await analyzer.analyzePosition({
         fen: node.fen,
-        depth,
+        depth: effectiveDepth,
         multiPv: REVIEW_MULTI_PV,
+        maxTimeMs,
         signal,
       });
       if (cache) {
@@ -219,7 +231,6 @@ export async function runGameReview(params: {
     onProgress?.(i + 1, total);
   }
 
-  const opening = detectGameOpening(nodes);
   const reviews: MoveReview[] = [];
 
   for (let i = 1; i < nodes.length; i++) {
