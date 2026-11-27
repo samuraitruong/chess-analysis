@@ -48,8 +48,8 @@ export function TransportControls() {
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2 px-2 py-2 bg-[#171A21] border border-slate-800 rounded-lg">
-      <div className="flex items-center gap-1">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-2 bg-[#171A21] border border-slate-800 rounded-lg">
+      <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-1">
         <button
           type="button"
           onClick={jumpStart}
@@ -97,7 +97,7 @@ export function TransportControls() {
         </button>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-1.5">
         <button
           type="button"
           onClick={flipBoard}
