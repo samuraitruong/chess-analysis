@@ -19,14 +19,14 @@ export function EngineSettingsPopover() {
         type="button"
         aria-label="Settings"
         onClick={() => setOpen((o) => !o)}
-        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
+        className="px-2.5 py-2 md:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
       >
-        <SlidersHorizontal className="w-3.5 h-3.5" />
-        Settings
+        <SlidersHorizontal className="w-4 h-4 md:w-3.5 md:h-3.5" />
+        <span className="hidden sm:inline">Settings</span>
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 z-40 bg-[#171A21] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 text-xs">
+        <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-80 max-h-[calc(100vh-5rem)] overflow-y-auto z-50 bg-[#171A21] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 text-xs">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm text-slate-100">Stockfish & Board Settings</h3>
             <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-white">
