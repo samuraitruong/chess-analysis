@@ -152,6 +152,26 @@ describe('reviewMath', () => {
       })
     ).toBe('miss');
 
+    // Breaking a forced mate even into a lost position is classified as miss (missed mate chance)
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 99,
+        winPctWhiteAfter: 15,
+        bestScoreTypeBefore: 'mate',
+        afterScoreType: 'cp',
+      })
+    ).toBe('miss');
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 99,
+        winPctWhiteAfter: 1,
+        bestScoreTypeBefore: 'mate',
+        afterScoreType: 'mate',
+      })
+    ).toBe('miss');
+
     // Dropping from crushing (+8 -> ~95%) to still-winning (+2 -> ~69%) is a miss, not a blunder
     expect(
       classifyMove({
@@ -376,7 +396,7 @@ describe('reviewMath', () => {
         bestScoreTypeBefore: 'mate',
         bestScoreBefore: 1,
       })
-    ).toContain('checkmate');
+    ).toContain('mate chance');
 
     // Tactical motif detection: knight fork on c7+ attacking king and rook
     const forkFen = 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1';

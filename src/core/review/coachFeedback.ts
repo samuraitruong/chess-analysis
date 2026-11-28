@@ -597,9 +597,10 @@ export function generateCoachFeedback(input: CoachInput): string {
 
     case 'miss':
       if (bestScoreTypeBefore === 'mate') {
-        return `${san} misses a forced checkmate! ${
-          bestSan ? `${bestSan} was winning on the spot.` : ''
-        }`.trim();
+        const turnedLost = afterMoverWin !== undefined && afterMoverWin < 42;
+        return `${san} misses the mate chance! ${
+          bestSan ? `${bestSan} forced checkmate` : 'There was a forced checkmate'
+        }${turnedLost ? `, and now the position is lost (${evalAfterDisplay}).` : '.'}`.trim();
       }
       return `${san} misses ${describeMissedChance(
         bestSan,

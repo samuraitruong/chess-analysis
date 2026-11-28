@@ -129,12 +129,13 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
 
   if (isBestMove || delta <= 0.3) return 'best';
 
-  const missedMate = input.bestScoreTypeBefore === 'mate' && input.afterScoreType !== 'mate';
-  if (
-    (bestMoverWin >= 72 || input.bestScoreTypeBefore === 'mate') &&
-    afterMoverWin >= 42 &&
-    (delta >= 8 || missedMate)
-  ) {
+  const hadForcedMate = input.bestScoreTypeBefore === 'mate' && bestMoverWin >= 90;
+  const brokeForcedMate =
+    hadForcedMate && (input.afterScoreType !== 'mate' || afterMoverWin < 50);
+  if (brokeForcedMate) {
+    return 'miss';
+  }
+  if (bestMoverWin >= 72 && afterMoverWin >= 42 && delta >= 8) {
     return 'miss';
   }
 
