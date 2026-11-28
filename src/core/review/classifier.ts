@@ -14,6 +14,7 @@ export interface ClassifyMoveInput {
   bestScoreTypeBefore: 'cp' | 'mate';
   afterScoreType: 'cp' | 'mate';
   isPieceSacrifice: boolean;
+  legalMoveCount?: number;
 }
 
 const PIECE_WORTH: Record<string, number> = {
@@ -105,16 +106,22 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
     return 'brilliant';
   }
 
+  const isForced = input.legalMoveCount !== undefined && input.legalMoveCount <= 2;
+
   if (
-    (isBestMove || delta <= 0.3) &&
-    input.secondBestWinPctWhiteBefore !== null
+    isBestMove &&
+    !isForced &&
+    input.secondBestWinPctWhiteBefore !== null &&
+    bestMoverWin >= 35 &&
+    bestMoverWin < 86 &&
+    afterMoverWin >= 45
   ) {
     const secondGap = computeWinPctLoss(
       input.bestWinPctWhiteBefore,
       input.secondBestWinPctWhiteBefore,
       input.turn
     );
-    if (secondGap >= 12) {
+    if (secondGap >= 20) {
       return 'great';
     }
   }

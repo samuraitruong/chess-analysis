@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import { detectGameOpening } from '../chess/eco';
 import type { MoveNode, VariationTree } from '../chess/types';
 import { getMainLineIds } from '../chess/variationTree';
@@ -66,6 +67,14 @@ function buildMoveReview(params: {
 
   const isBook = opening !== null && node.ply <= opening.lastBookPly;
   const isPieceSacrifice = !isBook && detectPieceSacrifice(prevNode.fen, node.uci, node.turn);
+  let legalMoveCount: number | undefined;
+  if (!isBook) {
+    try {
+      legalMoveCount = new Chess(prevNode.fen).moves().length;
+    } catch {
+      legalMoveCount = undefined;
+    }
+  }
   const bestUci = evalBefore.bestMoveUci ?? bestLineBefore?.uciMoves[0] ?? null;
   const topMovesUci = evalBefore.lines
     .slice(0, 3)
@@ -84,6 +93,7 @@ function buildMoveReview(params: {
     bestScoreTypeBefore,
     afterScoreType,
     isPieceSacrifice,
+    legalMoveCount,
   });
 
   const winPctLoss = computeWinPctLoss(bestWinPctWhiteBefore, winPctWhiteAfter, node.turn);

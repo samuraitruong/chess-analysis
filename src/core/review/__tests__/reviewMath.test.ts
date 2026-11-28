@@ -189,7 +189,39 @@ describe('reviewMath', () => {
         afterScoreType: 'cp',
         isPieceSacrifice: true,
       })
-    ).toBe('great');
+    ).toBe('best');
+
+    // Great requires exact best move, secondGap >= 20, non-forced, and competitive position
+    expect(
+      classifyMove({
+        isBook: false,
+        playedUci: 'd1h5',
+        bestUci: 'd1h5',
+        turn: 'w',
+        bestWinPctWhiteBefore: 72,
+        secondBestWinPctWhiteBefore: 56, // gap 16 < 20 -> not great
+        winPctWhiteAfter: 72,
+        bestScoreTypeBefore: 'cp',
+        afterScoreType: 'cp',
+        isPieceSacrifice: false,
+        legalMoveCount: 25,
+      })
+    ).toBe('best');
+    expect(
+      classifyMove({
+        isBook: false,
+        playedUci: 'd1h5',
+        bestUci: 'd1h5',
+        turn: 'w',
+        bestWinPctWhiteBefore: 72,
+        secondBestWinPctWhiteBefore: 48, // gap 24 >= 20, but forced (<= 2 legal moves)
+        winPctWhiteAfter: 72,
+        bestScoreTypeBefore: 'cp',
+        afterScoreType: 'cp',
+        isPieceSacrifice: false,
+        legalMoveCount: 2,
+      })
+    ).toBe('best');
   });
 
   it('produces monotonic accuracy and higher Elo for cleaner play', () => {
