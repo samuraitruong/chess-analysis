@@ -73,7 +73,7 @@ export const en = {
   'class.blunder': 'Blunder',
 
   'bot.title': 'Play vs Stockfish',
-  'bot.preset': 'Preset',
+  'bot.preset': 'Presets',
   'bot.adaptive': 'Adaptive',
   'bot.custom': 'Custom',
   'bot.white': 'White',

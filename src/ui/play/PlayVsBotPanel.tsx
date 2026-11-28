@@ -1,6 +1,7 @@
 import { Bot, RotateCcw, Shuffle, Square, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import { BOT_PRESETS } from '../../core/engine/botPresets';
+import { useTranslation } from '../../i18n';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 import { VariationMoveList } from '../analysis/VariationMoveList';
 
@@ -8,6 +9,7 @@ type BotSelectionMode = 'preset' | 'adaptive' | 'custom';
 
 /** Sidebar panel for bot setup, multi-level presets, adaptive Elo sparring, and custom strength. */
 export function PlayVsBotPanel() {
+  const { t } = useTranslation();
   const botState = useAnalysisStore((s) => s.botState);
   const engineSettings = useAnalysisStore((s) => s.engineSettings);
   const startBotGame = useAnalysisStore((s) => s.startBotGame);
@@ -48,7 +50,7 @@ export function PlayVsBotPanel() {
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
             <Bot className="w-4 h-4 text-emerald-400" />
-            <span>Play vs Stockfish</span>
+            <span>{t('bot.title')}</span>
           </div>
           <button
             type="button"
@@ -57,7 +59,7 @@ export function PlayVsBotPanel() {
             title="Reset board to starting position"
           >
             <RotateCcw className="w-3 h-3" />
-            Reset Board
+            {t('bot.reset')}
           </button>
         </div>
 
@@ -71,9 +73,9 @@ export function PlayVsBotPanel() {
         <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0F1115] border border-slate-800 text-xs">
           {(
             [
-              ['preset', 'Presets'],
-              ['adaptive', 'Adaptive'],
-              ['custom', 'Custom'],
+              ['preset', t('bot.preset')],
+              ['adaptive', t('bot.adaptive')],
+              ['custom', t('bot.custom')],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -167,7 +169,7 @@ export function PlayVsBotPanel() {
                 : 'bg-slate-900 text-slate-300 border-slate-700'
             }`}
           >
-            White
+            {t('bot.white')}
           </button>
           <button
             type="button"
@@ -178,7 +180,7 @@ export function PlayVsBotPanel() {
                 : 'bg-slate-900 text-slate-300 border-slate-700'
             }`}
           >
-            Black
+            {t('bot.black')}
           </button>
           <button
             type="button"
@@ -190,13 +192,13 @@ export function PlayVsBotPanel() {
             }`}
           >
             <Shuffle className="w-3 h-3" />
-            Random
+            {t('bot.random')}
           </button>
         </div>
 
         <div className="flex items-center justify-between gap-2 text-xs">
           <label className="flex items-center gap-1.5 text-slate-300">
-            <span>Speed</span>
+            <span>{t('bot.speed')}</span>
             <select
               value={moveTimeMs}
               onChange={(e) => {
@@ -222,7 +224,7 @@ export function PlayVsBotPanel() {
               onChange={(e) => setFromCurrentPosition(e.target.checked)}
               className="accent-emerald-500"
             />
-            <span>From current pos</span>
+            <span>{t('bot.fromCurrent')}</span>
           </label>
         </div>
 
@@ -233,7 +235,7 @@ export function PlayVsBotPanel() {
             className="w-full py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
           >
             <Square className="w-3.5 h-3.5" />
-            {botState.thinking ? 'Bot Thinking... (Stop)' : 'Stop Bot Game'}
+            {botState.thinking ? t('bot.thinking') : t('bot.stop')}
           </button>
         ) : (
           <button

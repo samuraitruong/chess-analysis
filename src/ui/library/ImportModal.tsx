@@ -15,6 +15,7 @@ import {
 import { fetchLichessUserGames } from '../../services/lichessApi';
 import { SAMPLE_GAMES } from '../../services/sampleGames';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
+import { useTranslation } from '../../i18n';
 import { BoardSetupEditor } from './BoardSetupEditor';
 
 type Tab = 'pgn' | 'chesscom' | 'lichess' | 'setup' | 'samples';
@@ -47,6 +48,7 @@ function writeStoredUsername(platform: OnlinePlatform, value: string): void {
 
 /** Modal dialog for importing PGN/FEN (single or multi-game), fetching Chess.com/Lichess games, setting up boards, or loading sample games. */
 export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const loadTree = useAnalysisStore((s) => s.loadTree);
   const collections = useAnalysisStore((s) => s.collections);
   const createCollection = useAnalysisStore((s) => s.createCollection);
@@ -178,7 +180,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
         className="w-full max-w-2xl bg-[#171A21] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-          <h2 className="font-semibold text-base text-slate-100">Import or Setup Game</h2>
+          <h2 className="font-semibold text-base text-slate-100">{t('import.title')}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -192,11 +194,11 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
         <div className="flex gap-1 px-4 pt-3 border-b border-slate-800 text-xs overflow-x-auto">
           {(
             [
-              ['pgn', 'PGN / FEN'],
-              ['chesscom', 'Chess.com'],
-              ['lichess', 'Lichess'],
-              ['setup', 'Board Setup'],
-              ['samples', 'Famous Games'],
+              ['pgn', t('import.pgnTab')],
+              ['chesscom', t('import.chesscomTab')],
+              ['lichess', t('import.lichessTab')],
+              ['setup', t('import.setupTab')],
+              ['samples', t('import.samplesTab')],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -223,14 +225,14 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-emerald-400">
-                  Found {pgnGames.length} games in PGN — select one to analyze:
+                  {t('import.foundGames', { count: pgnGames.length })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setPgnGames([])}
                   className="text-slate-400 hover:text-slate-200 underline"
                 >
-                  Back to PGN text
+                  {t('import.backToPgn')}
                 </button>
               </div>
 
@@ -298,7 +300,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                   rows={7}
                   value={textInput}
                   onChange={(e) => setTextInput(e.target.value)}
-                  placeholder="Paste single or multi-game PGN or FEN here..."
+                  placeholder={t('import.pgnPlaceholder')}
                   className="w-full rounded-lg bg-[#0F1115] border border-slate-700 p-3 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <div className="flex items-center justify-between gap-2">
@@ -334,7 +336,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     onClick={handleLoadText}
                     className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
                   >
-                    Load PGN / FEN
+                    {t('import.loadPgnFen')}
                   </button>
                 </div>
               </>
@@ -358,7 +360,9 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                       void handleFetchOnline(tab);
                     }
                   }}
-                  placeholder={`Enter ${tab === 'chesscom' ? 'Chess.com' : 'Lichess'} username`}
+                  placeholder={t('import.enterUsername', {
+                    platform: tab === 'chesscom' ? 'Chess.com' : 'Lichess',
+                  })}
                   className="flex-1 rounded-lg bg-[#0F1115] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <button
@@ -372,7 +376,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                   ) : (
                     <Globe className="w-3.5 h-3.5" />
                   )}
-                  Fetch Games
+                  {t('import.fetchGames')}
                 </button>
               </div>
 
