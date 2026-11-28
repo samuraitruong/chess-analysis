@@ -511,17 +511,29 @@ export class EngineClient {
         throw new Error('Search aborted');
       }
 
-      await this.applyConfig({ multiPv: 1, limitStrength: true, elo: params.elo }, gen);
+      const placement = params.fen.split(' ')[0] ?? '';
+      const weights: Record<string, number> = { q: 9, r: 5, b: 3, n: 3, p: 1 };
+      let nonKingMaterial = 0;
+      for (const ch of placement) {
+        const lower = ch.toLowerCase();
+        if (lower in weights) nonKingMaterial += weights[lower];
+      }
+      // At >= 2100 Elo in reduced endgames (or >= 2600 overall), disable UCI_LimitStrength
+      // so Stockfish uses the full movetime budget instead of injecting random endgame blunders.
+      const useLimitStrength =
+        params.elo < 2600 && !(params.elo >= 2100 && nonKingMaterial <= 20);
+      await this.applyConfig({ multiPv: 1, limitStrength: useLimitStrength, elo: params.elo }, gen);
 
       if (params.signal?.aborted) {
         throw new Error('Search aborted');
       }
 
+      const moveTime = Math.max(150, params.moveTimeMs ?? 600);
       const searchPromise = this.runSearch({
         fen: params.fen,
-        targetDepth: 12,
+        targetDepth: 20,
         multiPv: 1,
-        goCommand: `go movetime ${params.moveTimeMs ?? 600}`,
+        goCommand: `go movetime ${moveTime}`,
         signal: params.signal,
       });
       searchPromise.catch(() => {});

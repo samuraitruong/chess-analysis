@@ -12,6 +12,7 @@ export function PlayVsBotPanel() {
   const engineSettings = useAnalysisStore((s) => s.engineSettings);
   const startBotGame = useAnalysisStore((s) => s.startBotGame);
   const stopBotGame = useAnalysisStore((s) => s.stopBotGame);
+  const setBotMoveTimeMs = useAnalysisStore((s) => s.setBotMoveTimeMs);
   const resetBoard = useAnalysisStore((s) => s.resetBoard);
 
   const [botMode, setBotMode] = useState<BotSelectionMode>('preset');
@@ -198,13 +199,19 @@ export function PlayVsBotPanel() {
             <span>Speed</span>
             <select
               value={moveTimeMs}
-              onChange={(e) => setMoveTimeMs(Number(e.target.value))}
+              onChange={(e) => {
+                const nextMs = Number(e.target.value);
+                setMoveTimeMs(nextMs);
+                setBotMoveTimeMs(nextMs);
+              }}
               aria-label="Bot think speed"
               className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
             >
               <option value={300}>Fast (0.3s)</option>
               <option value={600}>Normal (0.6s)</option>
               <option value={1200}>Deep (1.2s)</option>
+              <option value={2500}>Strong (2.5s)</option>
+              <option value={4000}>Master (4.0s)</option>
             </select>
           </label>
 

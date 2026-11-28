@@ -122,6 +122,7 @@ export interface AnalysisStoreState {
     options?: boolean | { fromCurrentPosition?: boolean; isAdaptive?: boolean; moveTimeMs?: number }
   ) => Promise<void>;
   stopBotGame: () => void;
+  setBotMoveTimeMs: (moveTimeMs: number) => void;
   toggleAutoPlay: () => void;
   refreshSavedGames: () => Promise<void>;
   saveCurrentGame: (collectionId?: string) => Promise<void>;
@@ -1089,6 +1090,12 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         if (hasMoves) {
           void persistCurrentGame();
         }
+      },
+
+      setBotMoveTimeMs(moveTimeMs) {
+        set((s) => ({
+          botState: { ...s.botState, moveTimeMs },
+        }));
       },
 
       toggleAutoPlay() {
