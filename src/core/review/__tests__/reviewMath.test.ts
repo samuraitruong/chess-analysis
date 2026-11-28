@@ -152,6 +152,24 @@ describe('reviewMath', () => {
       })
     ).toBe('miss');
 
+    // Dropping from crushing (+8 -> ~95%) to still-winning (+2 -> ~69%) is a miss, not a blunder
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 95,
+        winPctWhiteAfter: 69,
+      })
+    ).toBe('miss');
+
+    // Dropping from winning (+5 -> ~88%) into a losing position (-2 -> ~30%) is a blunder
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 88,
+        winPctWhiteAfter: 30,
+      })
+    ).toBe('blunder');
+
     // Brilliant requires bestWinPct < 90 and afterWinPct >= 45
     expect(
       classifyMove({
