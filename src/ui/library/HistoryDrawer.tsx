@@ -1,12 +1,14 @@
 import { Check, Copy, Edit2, Folder, FolderPlus, History, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { exportTreeToPgn } from '../../core/chess/variationTree';
+import { useTranslation } from '../../i18n';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 
 type SortOption = 'newest' | 'oldest' | 'accuracy' | 'players';
 
 /** Full Game Library Manager drawer with search, result filter, sorting, collections, and bulk actions. */
 export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const savedGames = useAnalysisStore((s) => s.savedGames);
   const collections = useAnalysisStore((s) => s.collections);
   const loadSavedGame = useAnalysisStore((s) => s.loadSavedGame);
@@ -119,7 +121,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-100">
             <History className="w-4 h-4 text-emerald-400" />
-            Game Library ({savedGames.length})
+            {t('history.libraryCount', { count: savedGames.length })}
           </div>
           <button
             type="button"
@@ -140,7 +142,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search players, opening, event..."
+                placeholder={t('history.searchPlaceholder')}
                 aria-label="Search library"
                 className="w-full rounded-lg bg-[#0F1115] border border-slate-700 pl-8 pr-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
               />
@@ -151,7 +153,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
               aria-label="Filter by result"
               className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200"
             >
-              <option value="all">All Results</option>
+              <option value="all">{t('history.allResults')}</option>
               <option value="1-0">1-0</option>
               <option value="0-1">0-1</option>
               <option value="1/2-1/2">1/2-1/2</option>
@@ -162,10 +164,10 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
               aria-label="Sort library"
               className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200"
             >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-              <option value="accuracy">Accuracy</option>
-              <option value="players">Player Name</option>
+              <option value="newest">{t('history.sortNewest')}</option>
+              <option value="oldest">{t('history.sortOldest')}</option>
+              <option value="accuracy">{t('history.sortAccuracy')}</option>
+              <option value="players">{t('history.sortPlayers')}</option>
             </select>
           </div>
 
@@ -180,7 +182,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
-              All ({savedGames.length})
+              {t('history.all', { count: savedGames.length })}
             </button>
             <button
               type="button"
@@ -191,7 +193,9 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
-              Uncategorized ({savedGames.filter((g) => !g.collectionId).length})
+              {t('history.uncategorized', {
+                count: savedGames.filter((g) => !g.collectionId).length,
+              })}
             </button>
             {collections.map((c) => {
               const count = savedGames.filter((g) => g.collectionId === c.id).length;

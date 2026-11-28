@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { computeLineFens } from '../../core/chess/variationTree';
 import type { EngineEvaluation } from '../../core/engine/types';
 import { formatEvalDisplay } from '../../core/review/winProbability';
+import { useTranslation } from '../../i18n';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 import { MiniBoardPopover, type MoveHoverPreview } from '../board/MiniBoardPopover';
 
@@ -22,6 +23,7 @@ export function TopLinesPanelView({
   onPlayLine,
   onHoverFirstUci,
 }: TopLinesPanelViewProps) {
+  const { t } = useTranslation();
   const [hoverPreview, setHoverPreview] = useState<MoveHoverPreview | null>(null);
 
   const npsK = evaluation?.lines[0]?.nps
@@ -69,10 +71,10 @@ export function TopLinesPanelView({
       <div className="divide-y divide-slate-800/70">
         {!engineEnabled ? (
           <div className="p-3 text-xs text-slate-400">
-            Engine paused. Press <kbd className="px-1 py-0.5 bg-slate-800 rounded">E</kbd> or click ON to resume.
+            {t('analysis.paused')}
           </div>
         ) : !evaluation || evaluation.lines.length === 0 ? (
-          <div className="p-3 text-xs text-slate-400">Calculating top lines...</div>
+          <div className="p-3 text-xs text-slate-400">{t('analysis.calculating')}</div>
         ) : (
           linesWithFens.map(({ line, steps }) => {
             const label = formatEvalDisplay(line.scoreType, line.score);

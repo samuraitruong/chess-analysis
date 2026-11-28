@@ -1,11 +1,13 @@
 import { MessageSquarePlus, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from '../../i18n';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 
 const NAG_BUTTONS = ['!!', '!', '!?', '?!', '?', '??'] as const;
 
 /** Inline editor for adding move annotation symbols (NAGs) and comments on the selected move. */
 export function MoveAnnotationEditor() {
+  const { t } = useTranslation();
   const tree = useAnalysisStore((s) => s.tree);
   const currentNodeId = useAnalysisStore((s) => s.currentNodeId);
   const hasUnsavedChanges = useAnalysisStore((s) => s.hasUnsavedChanges);
@@ -37,7 +39,7 @@ export function MoveAnnotationEditor() {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5 font-semibold text-slate-200">
           <MessageSquarePlus className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Note on {moveLabel}</span>
+          <span>{t('annotation.noteOn', { move: moveLabel })}</span>
         </div>
 
         <div className="flex items-center gap-1">

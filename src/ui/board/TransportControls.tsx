@@ -11,10 +11,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { exportTreeToPgn } from '../../core/chess/variationTree';
+import { useTranslation } from '../../i18n';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 
 /** Playback transport, board flip, and FEN/PGN clipboard copy bar. */
 export function TransportControls() {
+  const { t } = useTranslation();
   const jumpStart = useAnalysisStore((s) => s.jumpStart);
   const jumpEnd = useAnalysisStore((s) => s.jumpEnd);
   const stepMove = useAnalysisStore((s) => s.stepMove);
@@ -122,7 +124,7 @@ export function TransportControls() {
           className="px-2.5 py-1.5 text-xs font-medium rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center gap-1"
         >
           <Copy className="w-3.5 h-3.5" />
-          {copied === 'fen' ? 'FEN Copied' : 'FEN'}
+          {copied === 'fen' ? t('transport.fenCopied') : t('transport.fen')}
         </button>
         <button
           type="button"
@@ -130,7 +132,7 @@ export function TransportControls() {
           className="px-2.5 py-1.5 text-xs font-medium rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center gap-1"
         >
           <Copy className="w-3.5 h-3.5" />
-          {copied === 'pgn' ? 'PGN Copied' : 'PGN'}
+          {copied === 'pgn' ? t('transport.pgnCopied') : t('transport.pgn')}
         </button>
       </div>
     </div>

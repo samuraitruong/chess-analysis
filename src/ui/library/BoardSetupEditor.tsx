@@ -2,6 +2,7 @@ import { Chess } from 'chess.js';
 import { useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { createTreeFromFen, STANDARD_FEN } from '../../core/chess/variationTree';
+import { useTranslation } from '../../i18n';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 
 const PALETTE = ['wP', 'wN', 'wB', 'wR', 'wQ', 'wK', 'bP', 'bN', 'bB', 'bR', 'bQ', 'bK'] as const;
@@ -84,6 +85,7 @@ function buildFen(pieces: Record<string, string>, turn: 'w' | 'b', castling: str
 
 /** Interactive click-to-place/erase and drag-to-move board position editor that loads custom FENs into analysis. */
 export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
   const loadTree = useAnalysisStore((s) => s.loadTree);
   const setMode = useAnalysisStore((s) => s.setMode);
   const [pieces, setPieces] = useState<Record<string, string>>(() => boardFromFen(STANDARD_FEN));
@@ -169,7 +171,7 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
                   : 'border-slate-700 bg-slate-900 text-slate-300'
               }`}
             >
-              Erase
+              {t('setup.erase')}
             </button>
           </div>
 
@@ -181,7 +183,7 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
                 turn === 'w' ? 'bg-slate-100 text-slate-900 font-semibold' : 'bg-slate-800 text-slate-300'
               }`}
             >
-              White to move
+              {t('setup.whiteToMove')}
             </button>
             <button
               type="button"
@@ -190,7 +192,7 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
                 turn === 'b' ? 'bg-slate-600 text-white font-semibold' : 'bg-slate-800 text-slate-300'
               }`}
             >
-              Black to move
+              {t('setup.blackToMove')}
             </button>
           </div>
 
@@ -200,7 +202,7 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
               onClick={() => setPieces({})}
               className="px-2 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700"
             >
-              Clear Board
+              {t('setup.clearBoard')}
             </button>
             <button
               type="button"
@@ -209,7 +211,7 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
               }}
               className="px-2 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700"
             >
-              Reset Start
+              {t('setup.resetStart')}
             </button>
           </div>
 
@@ -220,7 +222,7 @@ export function BoardSetupEditor({ onClose }: { onClose: () => void }) {
             onClick={handleLoad}
             className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
           >
-            Analyze Position
+            {t('import.analyzePosition')}
           </button>
         </div>
       </div>

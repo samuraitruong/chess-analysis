@@ -94,7 +94,32 @@ export const en = {
   'import.samplesTab': 'Famous Games',
   'import.fetchGames': 'Fetch Games',
   'import.analyzePosition': 'Analyze Position',
+  'import.pgnPlaceholder': 'Paste single or multi-game PGN or FEN here...',
+  'import.loadPgnFen': 'Load PGN / FEN',
+  'import.enterUsername': 'Enter {platform} username',
+  'import.searchHint': 'Search a username to load their recent games.',
+  'import.foundGames': 'Found {count} games in PGN — select one to analyze:',
+  'import.backToPgn': 'Back to PGN text',
+
+  'setup.whiteToMove': 'White to move',
+  'setup.blackToMove': 'Black to move',
+  'setup.clearBoard': 'Clear Board',
+  'setup.resetStart': 'Reset Start',
+  'setup.erase': 'Erase',
+
   'history.title': 'Saved Games',
+  'history.libraryCount': 'Game Library ({count})',
+  'history.searchPlaceholder': 'Search players, opening, event...',
+  'history.allResults': 'All Results',
+  'history.sortNewest': 'Newest',
+  'history.sortOldest': 'Oldest',
+  'history.sortAccuracy': 'Accuracy',
+  'history.sortPlayers': 'Player Name',
+  'history.all': 'All ({count})',
+  'history.uncategorized': 'Uncategorized ({count})',
+
+  'annotation.noteOn': 'Note on {move}',
+  'annotation.save': 'Save',
 } as const;
 
 export type TranslationKey = keyof typeof en;
