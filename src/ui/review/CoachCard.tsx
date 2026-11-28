@@ -1,4 +1,4 @@
-import { Eye, Play, RotateCcw } from 'lucide-react';
+import { ChevronRight, Eye, Play, RotateCcw, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { computeLineFens } from '../../core/chess/variationTree';
 import { CLASSIFICATION_META } from '../../core/review/accuracyAndElo';
@@ -15,6 +15,9 @@ export function CoachCard({ review }: { review: MoveReview | null }) {
   const showBestPreview = useAnalysisStore((s) => s.showBestPreview);
   const setShowBestPreview = useAnalysisStore((s) => s.setShowBestPreview);
   const playBestLineFromNode = useAnalysisStore((s) => s.playBestLineFromNode);
+  const playReplyLineFromNode = useAnalysisStore((s) => s.playReplyLineFromNode);
+  const reviewSummary = useAnalysisStore((s) => s.reviewSummary);
+  const goToNode = useAnalysisStore((s) => s.goToNode);
 
   const [hoverPreview, setHoverPreview] = useState<MoveHoverPreview | null>(null);
 
@@ -150,26 +153,61 @@ export function CoachCard({ review }: { review: MoveReview | null }) {
         </div>
       )}
 
-      {isWeak && review.bestUci && (
-        <div className="flex items-center gap-2 pt-0.5">
-          <button
-            type="button"
-            onClick={() => setShowBestPreview(!showBestPreview)}
-            className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-emerald-400 flex items-center gap-1.5"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            {showBestPreview ? 'Hide Best' : `Show Best (${review.bestSan ?? review.bestUci})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => startRetryMistake(review.nodeId)}
-            className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Retry
-          </button>
+      {(isWeak && review.bestUci) || (reviewSummary?.moves.length ?? 0) > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          {isWeak && review.replyLineUci && review.replyLineUci.length > 0 && (
+            <button
+              type="button"
+              onClick={() => playReplyLineFromNode(review.nodeId, review.replyLineUci ?? [], 4)}
+              className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1.5"
+              title="Play opponent's punishment line on board"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              Show Why
+            </button>
+          )}
+          {isWeak && review.bestUci && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowBestPreview(!showBestPreview)}
+                className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-emerald-400 flex items-center gap-1.5"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                {showBestPreview ? 'Hide Best' : `Show Best (${review.bestSan ?? review.bestUci})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => startRetryMistake(review.nodeId)}
+                className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Retry
+              </button>
+            </>
+          )}
+          {(() => {
+            const keyMoments = (reviewSummary?.moves ?? []).filter((m) =>
+              ['brilliant', 'great', 'mistake', 'miss', 'blunder'].includes(m.classification)
+            );
+            if (keyMoments.length === 0) return null;
+            const nextMoment =
+              keyMoments.find((m) => m.ply > review.ply) ?? keyMoments[0];
+            if (!nextMoment || nextMoment.nodeId === review.nodeId) return null;
+            return (
+              <button
+                type="button"
+                onClick={() => goToNode(nextMoment.nodeId)}
+                className="ml-auto px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1"
+                title="Jump to next key moment"
+              >
+                Next Key
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            );
+          })()}
         </div>
-      )}
+      ) : null}
 
       <MiniBoardPopover preview={hoverPreview} />
     </div>

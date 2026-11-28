@@ -136,9 +136,11 @@ describe('reviewMath', () => {
     expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'a2a3'], winPctWhiteAfter: 59 })).toBe('excellent'); // delta 1.0 in top 3
     expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'a2a3'], winPctWhiteAfter: 57.5 })).toBe('good'); // delta 2.5 in top 3
     expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'd2d4', 'c2c4'], winPctWhiteAfter: 57.5 })).toBe('inaccuracy'); // delta 2.5 outside top 3
-    expect(classifyMove({ ...base, winPctWhiteAfter: 53 })).toBe('inaccuracy'); // delta 7
-    expect(classifyMove({ ...base, winPctWhiteAfter: 46 })).toBe('mistake'); // delta 14
-    expect(classifyMove({ ...base, winPctWhiteAfter: 45.9 })).toBe('blunder'); // delta > 14
+    expect(classifyMove({ ...base, winPctWhiteAfter: 53 })).toBe('inaccuracy'); // delta 7 (< 8)
+    expect(classifyMove({ ...base, winPctWhiteAfter: 52 })).toBe('mistake'); // delta 8 (>= 8)
+    expect(classifyMove({ ...base, winPctWhiteAfter: 42.1 })).toBe('mistake'); // delta 17.9 (< 18)
+    expect(classifyMove({ ...base, winPctWhiteAfter: 42 })).toBe('blunder'); // delta 18 (>= 18)
+    expect(classifyMove({ ...base, winPctWhiteAfter: 40, legalMoveCount: 1 })).toBe('best'); // forced single move
 
     // Mate missed into balanced position
     expect(
@@ -401,5 +403,40 @@ describe('reviewMath', () => {
     // Weakened king shield detection
     const castledFen = 'r1bq1rk1/ppp2ppp/2n2n2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 8';
     expect(detectWeakenedKingShield(castledFen, 'g2g4', 'w', 'middlegame')).toBe(true);
+
+    // Stage 2: actual played punishment vs missed/conditional wording
+    expect(
+      generateCoachFeedback({
+        classification: 'blunder',
+        san: 'Nf6',
+        bestSan: 'g6',
+        bestReplySan: 'Qxf7#',
+        evalAfterDisplay: '#',
+        openingName: null,
+        bestScoreTypeBefore: 'cp',
+        bestScoreBefore: 0,
+        afterScoreType: 'mate',
+        afterScore: 1,
+        actualReplyUci: 'h5f7',
+        bestReplyUci: 'h5f7',
+      })
+    ).toContain('your opponent punished it with Qxf7#');
+
+    expect(
+      generateCoachFeedback({
+        classification: 'blunder',
+        san: 'Nf6',
+        bestSan: 'g6',
+        bestReplySan: 'Qxf7#',
+        evalAfterDisplay: '+M1',
+        openingName: null,
+        bestScoreTypeBefore: 'cp',
+        bestScoreBefore: 0,
+        afterScoreType: 'mate',
+        afterScore: 1,
+        actualReplyUci: 'h5e2',
+        bestReplyUci: 'h5f7',
+      })
+    ).toContain('could have played Qxf7#');
   });
 });

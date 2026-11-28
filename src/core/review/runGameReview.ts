@@ -9,6 +9,7 @@ import {
   detectHangingPieceAfterMove,
   detectLineTacticalWin,
   detectMoveMotifs,
+  detectRemovedDefender,
   detectWeakenedKingShield,
   generateCoachFeedback,
 } from './coachFeedback';
@@ -46,11 +47,12 @@ function toWhiteEffectiveCp(
 function buildMoveReview(params: {
   prevNode: MoveNode;
   node: MoveNode;
+  actualNextNodes: MoveNode[];
   evalBefore: EngineEvaluation;
   evalAfter: EngineEvaluation;
   opening: { eco: string; name: string; lastBookPly: number } | null;
 }): MoveReview {
-  const { prevNode, node, evalBefore, evalAfter, opening } = params;
+  const { prevNode, node, actualNextNodes, evalBefore, evalAfter, opening } = params;
 
   const bestLineBefore = evalBefore.lines[0];
   const secondLineBefore = evalBefore.lines[1] ?? null;
@@ -142,6 +144,24 @@ function buildMoveReview(params: {
   const weakenedKingShield = !isBook
     ? detectWeakenedKingShield(prevNode.fen, node.uci, node.turn, phase)
     : false;
+  const removedDefenderTarget = !isBook
+    ? detectRemovedDefender(prevNode.fen, node.uci, bestReplyUci)
+    : null;
+
+  const actualReplyUci = actualNextNodes[0]?.uci ?? null;
+  const replyLineUci = afterLine?.uciMoves.slice(0, 6) ?? [];
+  const replyLineSan = afterLine?.sanMoves.slice(0, 6) ?? [];
+  let actualPrefixPlies = 1; // played move itself
+  for (let k = 0; k < Math.min(replyLineUci.length, actualNextNodes.length); k++) {
+    if (replyLineUci[k] === actualNextNodes[k].uci) {
+      actualPrefixPlies += 1;
+    } else {
+      break;
+    }
+  }
+  const strongAlternativesUci = evalBefore.lines
+    .filter((line) => line.uciMoves[0] && computeWinPctLoss(bestWinPctWhiteBefore, line.winPct, node.turn) < 3)
+    .map((line) => line.uciMoves[0]);
 
   return {
     nodeId: node.id,
@@ -154,6 +174,11 @@ function buildMoveReview(params: {
     bestSan,
     bestLineUci: bestLineBefore?.uciMoves.slice(0, 8) ?? [],
     bestLineSan: bestLineBefore?.sanMoves.slice(0, 8) ?? [],
+    replyLineUci,
+    replyLineSan,
+    strongAlternativesUci,
+    actualReplyUci,
+    actualPrefixPlies,
     classification,
     winPctWhiteBefore: bestWinPctWhiteBefore,
     winPctWhiteAfter,
@@ -186,6 +211,10 @@ function buildMoveReview(params: {
       playedMotifs,
       bestMotifs,
       replyMotifs,
+      legalMoveCount,
+      actualReplyUci,
+      bestReplyUci,
+      removedDefenderTarget,
     }),
     evalAfterDisplay,
   };
@@ -260,6 +289,7 @@ export async function runGameReview(params: {
       buildMoveReview({
         prevNode: nodes[i - 1],
         node: nodes[i],
+        actualNextNodes: nodes.slice(i + 1, i + 7),
         evalBefore: evals[i - 1],
         evalAfter: evals[i],
         opening,

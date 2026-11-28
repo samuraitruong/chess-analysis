@@ -107,6 +107,7 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   }
 
   const isForced = input.legalMoveCount !== undefined && input.legalMoveCount <= 2;
+  if (input.legalMoveCount === 1) return 'best';
 
   if (
     isBestMove &&
@@ -136,9 +137,9 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
     return 'miss';
   }
 
-  if (delta > 14) return 'blunder';
-  if (delta > 7) return 'mistake';
-  if (delta > 3) return 'inaccuracy';
+  if (delta >= 18) return 'blunder';
+  if (delta >= 8) return 'mistake';
+  if (delta >= 3) return 'inaccuracy';
   if (!isInTop3 && delta > 2) return 'inaccuracy';
   if (delta > 1.2 || (!isInTop3 && delta > 0.8)) return 'good';
   return 'excellent';

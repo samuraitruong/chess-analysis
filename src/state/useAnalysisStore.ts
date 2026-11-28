@@ -102,6 +102,7 @@ export interface AnalysisStoreState {
     count?: number,
     autoPlay?: boolean
   ) => void;
+  playReplyLineFromNode: (nodeId: string, uciMoves: string[], count?: number) => void;
   setMoveComment: (nodeId: string, comment: string) => void;
   setMoveNag: (nodeId: string, nag?: string) => void;
   promoteNodeVariation: (nodeId: string) => void;
@@ -421,6 +422,58 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
       }
     };
 
+    const playLineFromCursor = (
+      startNodeId: string,
+      uciMoves: string[],
+      count: number,
+      autoPlay: boolean
+    ) => {
+      const s = get();
+      let tree = s.tree;
+      let cursorId = startNodeId;
+      const lineIds: string[] = [];
+      for (const uci of uciMoves.slice(0, count)) {
+        const res = appendOrFocusMove(tree, cursorId, parseUciMove(uci));
+        if (!res) break;
+        tree = res.tree;
+        cursorId = res.nodeId;
+        lineIds.push(cursorId);
+      }
+      if (lineIds.length === 0) return;
+
+      if (autoPlay && lineIds.length > 1) {
+        const [firstId, ...restIds] = lineIds;
+        const firstNode = tree.nodes[firstId];
+        if (firstNode) {
+          playSoundForSan(firstNode.san, s.engineSettings.soundEnabled);
+        }
+        set({
+          tree,
+          currentNodeId: firstId,
+          liveEval: null,
+          threatEval: null,
+          hoveredPvFirstUci: null,
+          showBestPreview: false,
+          autoPlaying: true,
+          autoPlayQueue: restIds,
+          hasUnsavedChanges: true,
+        });
+      } else {
+        set({
+          tree,
+          currentNodeId: cursorId,
+          liveEval: null,
+          threatEval: null,
+          hoveredPvFirstUci: null,
+          showBestPreview: false,
+          autoPlaying: false,
+          autoPlayQueue: [],
+          hasUnsavedChanges: true,
+        });
+        void triggerLiveAnalysis();
+      }
+    };
+
     return {
       gameId: `game_${SAMPLE_GAMES[0].id}`,
       source: 'sample',
@@ -667,7 +720,12 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
           const targetReview = s.reviewSummary?.moves.find(
             (m) => m.nodeId === s.retryState.targetNodeId
           );
-          if (targetReview && playedNode.uci === targetReview.bestUci) {
+          const isAcceptedAlternative =
+            targetReview &&
+            (playedNode.uci === targetReview.bestUci ||
+              targetReview.strongAlternativesUci?.includes(playedNode.uci));
+          if (isAcceptedAlternative) {
+            const isTop = playedNode.uci === targetReview.bestUci;
             set({
               tree: res.tree,
               currentNodeId: res.nodeId,
@@ -675,7 +733,9 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
                 active: true,
                 targetNodeId: s.retryState.targetNodeId,
                 status: 'solved',
-                message: `Great find! ${playedNode.san} is the engine's best move.`,
+                message: isTop
+                  ? `Great find! ${playedNode.san} is the engine's best move.`
+                  : `Strong alternative! ${playedNode.san} keeps the position in good shape.`,
               },
             });
             void triggerLiveAnalysis();
@@ -737,49 +797,13 @@ export function createAnalysisStore(deps?: { engine?: EngineClient }) {
         const s = get();
         const target = s.tree.nodes[nodeId];
         if (!target || !target.parentId || uciMoves.length === 0) return;
-        let tree = s.tree;
-        let cursorId = target.parentId;
-        const lineIds: string[] = [];
-        for (const uci of uciMoves.slice(0, count)) {
-          const res = appendOrFocusMove(tree, cursorId, parseUciMove(uci));
-          if (!res) break;
-          tree = res.tree;
-          cursorId = res.nodeId;
-          lineIds.push(cursorId);
-        }
-        if (lineIds.length === 0) return;
+        playLineFromCursor(target.parentId, uciMoves, count, autoPlay);
+      },
 
-        if (autoPlay && lineIds.length > 1) {
-          const [firstId, ...restIds] = lineIds;
-          const firstNode = tree.nodes[firstId];
-          if (firstNode) {
-            playSoundForSan(firstNode.san, s.engineSettings.soundEnabled);
-          }
-          set({
-            tree,
-            currentNodeId: firstId,
-            liveEval: null,
-            threatEval: null,
-            hoveredPvFirstUci: null,
-            showBestPreview: false,
-            autoPlaying: true,
-            autoPlayQueue: restIds,
-            hasUnsavedChanges: true,
-          });
-        } else {
-          set({
-            tree,
-            currentNodeId: cursorId,
-            liveEval: null,
-            threatEval: null,
-            hoveredPvFirstUci: null,
-            showBestPreview: false,
-            autoPlaying: false,
-            autoPlayQueue: [],
-            hasUnsavedChanges: true,
-          });
-          void triggerLiveAnalysis();
-        }
+      playReplyLineFromNode(nodeId, uciMoves, count = 4) {
+        const s = get();
+        if (!s.tree.nodes[nodeId] || uciMoves.length === 0) return;
+        playLineFromCursor(nodeId, uciMoves, count, true);
       },
 
       setMoveComment(nodeId, comment) {

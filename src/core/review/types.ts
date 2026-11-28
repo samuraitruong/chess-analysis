@@ -21,6 +21,11 @@ export interface MoveReview {
   bestSan: string | null;
   bestLineUci?: string[];
   bestLineSan?: string[];
+  replyLineUci?: string[];
+  replyLineSan?: string[];
+  strongAlternativesUci?: string[];
+  actualReplyUci?: string | null;
+  actualPrefixPlies?: number;
   classification: MoveClassification;
   winPctWhiteBefore: number;
   winPctWhiteAfter: number;

@@ -15,6 +15,7 @@ export interface MoveMotifs {
   isEarlyQueenMove: boolean;
   isEndgameKingActivation: boolean;
   isPassedPawnPush: boolean;
+  isOpenFileRook: boolean;
 }
 
 export interface HangingPieceInfo {
@@ -47,6 +48,10 @@ export interface CoachInput {
   playedMotifs?: MoveMotifs;
   bestMotifs?: MoveMotifs;
   replyMotifs?: MoveMotifs;
+  legalMoveCount?: number;
+  actualReplyUci?: string | null;
+  bestReplyUci?: string | null;
+  removedDefenderTarget?: string | null;
 }
 
 const PIECE_WORTH: Record<string, number> = {
@@ -113,6 +118,7 @@ export function detectMoveMotifs(
     isEarlyQueenMove: false,
     isEndgameKingActivation: false,
     isPassedPawnPush: false,
+    isOpenFileRook: false,
   };
   if (!uciMove || uciMove.length < 4) return empty;
 
@@ -149,7 +155,9 @@ export function detectMoveMotifs(
         .moves({ square: to as Parameters<Chess['moves']>[0]['square'], verbose: true })
         .filter((m) => m.captured && (PIECE_WORTH[m.captured] ?? 0) >= 3);
       const uniqueTargets = new Set(attackedValuableTargets.map((m) => m.to));
-      isFork = uniqueTargets.size >= 2 || (isCheck && uniqueTargets.size >= 1);
+      const rawFork = uniqueTargets.size >= 2 || (isCheck && uniqueTargets.size >= 1);
+      // Avoid false-positive fork if the forking piece can be captured immediately for free
+      isFork = rawFork && (oppRecaptures.length === 0 || winsMaterial);
     } catch {
       isFork = false;
     }
@@ -166,6 +174,12 @@ export function detectMoveMotifs(
     const isPassedPawnPush =
       moved.piece === 'p' && !isPromotion && isPassedPawnAt(chess, to, moverColor);
 
+    const fileIdx = 'abcdefgh'.indexOf(to[0]);
+    const isOpenFileRook =
+      moved.piece === 'r' &&
+      fileIdx >= 0 &&
+      chess.board().every((row) => row[fileIdx]?.type !== 'p');
+
     const isTacticalWin = isCheckmate || isFork || isPromotion || winsMaterial;
     return {
       isCheckmate,
@@ -180,6 +194,7 @@ export function detectMoveMotifs(
       isEarlyQueenMove,
       isEndgameKingActivation,
       isPassedPawnPush,
+      isOpenFileRook,
     };
   } catch {
     return empty;
@@ -288,6 +303,47 @@ export function detectWeakenedKingShield(
   }
 }
 
+/**
+ * Detect whether moving from `from` removed a defender of a friendly piece that the
+ * opponent's reply immediately captures.
+ */
+export function detectRemovedDefender(
+  fenBefore: string,
+  playedUci: string,
+  replyUci: string | null
+): string | null {
+  if (!replyUci || playedUci.length < 4 || replyUci.length < 4) return null;
+  try {
+    const before = new Chess(fenBefore);
+    const from = playedUci.slice(0, 2);
+    const after = new Chess(fenBefore);
+    const moved = after.move({
+      from,
+      to: playedUci.slice(2, 4),
+      promotion: playedUci.length > 4 ? playedUci[4] : undefined,
+    });
+    if (!moved) return null;
+
+    const replyTo = replyUci.slice(2, 4);
+    const targetBefore = before.get(replyTo as Parameters<Chess['get']>[0]);
+    if (!targetBefore || targetBefore.color !== moved.color) return null;
+
+    const replyMove = after.move({
+      from: replyUci.slice(0, 2),
+      to: replyTo,
+      promotion: replyUci.length > 4 ? replyUci[4] : undefined,
+    });
+    if (!replyMove || !replyMove.captured) return null;
+
+    const afterRecaptures = after.moves({ verbose: true }).filter((m) => m.to === replyTo && m.captured);
+    if (afterRecaptures.length > 0) return null;
+
+    return `${PIECE_LABELS[targetBefore.type] ?? 'piece'} on ${replyTo}`;
+  } catch {
+    return null;
+  }
+}
+
 function pickVariant(variants: string[], ply = 1): string {
   return variants[Math.abs(ply) % variants.length];
 }
@@ -306,6 +362,7 @@ function describePlayedHighlight(motifs?: MoveMotifs): string | null {
   if (motifs.isCastle) return 'castles the king to safety and connects the rooks';
   if (motifs.isEndgameKingActivation) return 'activates the king toward the center for the endgame';
   if (motifs.isPassedPawnPush) return 'pushes a dangerous passed pawn';
+  if (motifs.isOpenFileRook) return 'places a rook on an open file';
   if (motifs.isDevelopment) return 'develops a minor piece toward the center';
   if (motifs.isCheck) return 'seizes the initiative with check';
   return null;
@@ -331,10 +388,28 @@ function describeAllowedReply(
   replySan: string,
   motifs?: MoveMotifs,
   replyLineTacticalWin?: boolean,
-  replyLineSan?: string[]
+  replyLineSan?: string[],
+  actualReplyUci?: string | null,
+  bestReplyUci?: string | null
 ): string {
   const snippet = formatLineSnippet(replyLineSan, 3);
   const lineText = snippet && snippet !== replySan ? `${replySan} (${snippet})` : replySan;
+  const actuallyPlayed = Boolean(actualReplyUci && bestReplyUci && actualReplyUci === bestReplyUci);
+  const hadOtherActualReply = Boolean(actualReplyUci && bestReplyUci && actualReplyUci !== bestReplyUci);
+
+  if (actuallyPlayed) {
+    if (motifs?.isCheckmate) return `your opponent played ${replySan} for checkmate`;
+    if (motifs?.isFork) return `your opponent played the fork ${lineText}`;
+    if (motifs?.winsMaterial || replyLineTacticalWin) return `your opponent won material with ${lineText}`;
+    return `your opponent punished it with ${lineText}`;
+  }
+  if (hadOtherActualReply) {
+    if (motifs?.isCheckmate) return `your opponent could have played ${replySan} for checkmate`;
+    if (motifs?.isFork) return `your opponent could have played the fork ${lineText}`;
+    if (motifs?.winsMaterial || replyLineTacticalWin) return `your opponent could have won material with ${lineText}`;
+    return `your opponent could have played ${lineText}`;
+  }
+
   if (motifs?.isCheckmate) return `allows checkmate with ${lineText}`;
   if (motifs?.isFork) return `allows a tactical fork with ${lineText}`;
   if (motifs?.winsMaterial || replyLineTacticalWin) return `runs into a tactical win with ${lineText}`;
@@ -367,7 +442,15 @@ export function generateCoachFeedback(input: CoachInput): string {
     replyLineTacticalWin,
     hangingPiece,
     weakenedKingShield,
+    legalMoveCount,
+    actualReplyUci,
+    bestReplyUci,
+    removedDefenderTarget,
   } = input;
+
+  if (legalMoveCount === 1) {
+    return `${san} is the only legal move in this position (${evalAfterDisplay}).`;
+  }
 
   const highlight = describePlayedHighlight(playedMotifs);
   const isOnlyMove = secondGap !== null && secondGap !== undefined && secondGap >= 10;
@@ -476,7 +559,9 @@ export function generateCoachFeedback(input: CoachInput): string {
 
     case 'mistake': {
       const reasons: string[] = [];
-      if (hangingPiece) {
+      if (removedDefenderTarget) {
+        reasons.push(`removes a key defender of the ${removedDefenderTarget}`);
+      } else if (hangingPiece) {
         reasons.push(`leaves your ${hangingPiece.pieceName} on ${hangingPiece.square} vulnerable`);
       } else if (weakenedKingShield) {
         reasons.push('creates weaknesses in your king shelter');
@@ -495,11 +580,13 @@ export function generateCoachFeedback(input: CoachInput): string {
             : `Playing ${bestSan} kept better control`
         : '';
       const replyClause = bestReplySan
-        ? `${bestClause ? ', while ' : ''}${san} ${describeAllowedReply(
+        ? `${bestClause ? ', while ' : ''}${describeAllowedReply(
             bestReplySan,
             replyMotifs,
             replyLineTacticalWin,
-            replyLineSan
+            replyLineSan,
+            actualReplyUci,
+            bestReplyUci
           )}`
         : '';
 
@@ -523,26 +610,35 @@ export function generateCoachFeedback(input: CoachInput): string {
 
     case 'blunder': {
       if (walkedIntoMate && bestReplySan) {
-        return `${san} is a fatal blunder (${evalAfterDisplay}), walking into forced checkmate after ${bestReplySan}. ${
-          bestSan ? `${bestSan} was required to survive.` : ''
-        }`.trim();
+        return `${san} is a fatal blunder (${evalAfterDisplay}), ${describeAllowedReply(
+          bestReplySan,
+          replyMotifs,
+          replyLineTacticalWin,
+          replyLineSan,
+          actualReplyUci,
+          bestReplyUci
+        )}. ${bestSan ? `${bestSan} was required to survive.` : ''}`.trim();
       }
-      const hangNote = hangingPiece
-        ? ` leaving your ${hangingPiece.pieceName} on ${hangingPiece.square} hanging`
-        : threwWinningEdge
-          ? ' throwing away a winning game'
-          : '';
+      const hangNote = removedDefenderTarget
+        ? ` removing the defender of your ${removedDefenderTarget}`
+        : hangingPiece
+          ? ` leaving your ${hangingPiece.pieceName} on ${hangingPiece.square} hanging`
+          : threwWinningEdge
+            ? ' throwing away a winning game'
+            : '';
       const bestClause = bestSan
         ? bestMotifs?.isTacticalWin || bestLineTacticalWin
           ? `It misses ${describeMissedChance(bestSan, bestMotifs, bestLineTacticalWin, bestLineSan)}`
           : `${bestSan} was needed`
         : '';
       const replyClause = bestReplySan
-        ? ` — ${san} ${describeAllowedReply(
+        ? ` — ${describeAllowedReply(
             bestReplySan,
             replyMotifs,
             replyLineTacticalWin,
-            replyLineSan
+            replyLineSan,
+            actualReplyUci,
+            bestReplyUci
           )}`
         : '';
 
