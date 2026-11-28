@@ -8,6 +8,10 @@ const srcDir = resolve(rootDir, 'node_modules/stockfish/bin');
 const outDir = resolve(rootDir, 'public/engine');
 
 const files = [
+  'stockfish-19.js',
+  'stockfish-19.wasm',
+  'stockfish-19-single.js',
+  'stockfish-19-single.wasm',
   'stockfish-19-lite.js',
   'stockfish-19-lite.wasm',
   'stockfish-19-lite-single.js',
@@ -27,4 +31,4 @@ for (const file of files) {
     copyFileSync(from, to);
   }
 }
-console.log('[copy-stockfish] Copied Stockfish 19 Lite WASM assets to public/engine/');
+console.log('[copy-stockfish] Copied Stockfish 19 (full + lite) WASM assets to public/engine/');

@@ -22,14 +22,22 @@ export function detectEngineThreadMode(): EngineThreadMode {
 }
 
 /**
- * Instantiates the appropriate Stockfish 19 full worker asset for the detected threading mode.
+ * Instantiates the appropriate Stockfish 19 worker asset for the detected threading mode,
+ * with an optional `preferLite` fallback for constrained environments.
  */
-export function createStockfishWorker(): { worker: WorkerLike; mode: EngineThreadMode } {
+export function createStockfishWorker(opts?: {
+  preferLite?: boolean;
+}): { worker: WorkerLike; mode: EngineThreadMode } {
   const mode = detectEngineThreadMode();
+  const useLite = opts?.preferLite ?? false;
   const scriptPath =
     mode === 'multi-thread'
-      ? '/engine/stockfish-19.js'
-      : '/engine/stockfish-19-single.js';
+      ? useLite
+        ? '/engine/stockfish-19-lite.js'
+        : '/engine/stockfish-19.js'
+      : useLite
+        ? '/engine/stockfish-19-lite-single.js'
+        : '/engine/stockfish-19-single.js';
 
   const worker = new Worker(scriptPath);
   return { worker: worker as unknown as WorkerLike, mode };

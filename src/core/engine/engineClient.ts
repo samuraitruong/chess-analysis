@@ -26,7 +26,8 @@ interface LineWaiter {
  * Cancellable UCI client managing a Stockfish Web Worker lifecycle and MultiPV searches.
  */
 export class EngineClient {
-  private factory: () => { worker: WorkerLike; mode: EngineThreadMode };
+  private factory: (opts?: { preferLite?: boolean }) => { worker: WorkerLike; mode: EngineThreadMode };
+  private forceLite = false;
   private worker: WorkerLike | null = null;
   private mode: EngineThreadMode = 'single-thread';
   private readyPromise: Promise<EngineThreadMode> | null = null;
@@ -44,7 +45,7 @@ export class EngineClient {
   };
 
   constructor(
-    factory: () => { worker: WorkerLike; mode: EngineThreadMode } = createStockfishWorker
+    factory: (opts?: { preferLite?: boolean }) => { worker: WorkerLike; mode: EngineThreadMode } = createStockfishWorker
   ) {
     this.factory = factory;
   }
@@ -87,7 +88,22 @@ export class EngineClient {
   }
 
   private async spawnAndHandshake(expectedGen: number): Promise<EngineThreadMode> {
-    const { worker, mode } = this.factory();
+    try {
+      return await this.spawnAndHandshakeOnce(expectedGen, this.forceLite);
+    } catch (err) {
+      if (!this.forceLite && this.disposeGeneration === expectedGen) {
+        this.forceLite = true;
+        return this.spawnAndHandshakeOnce(expectedGen, true);
+      }
+      throw err;
+    }
+  }
+
+  private async spawnAndHandshakeOnce(
+    expectedGen: number,
+    preferLite: boolean
+  ): Promise<EngineThreadMode> {
+    const { worker, mode } = this.factory({ preferLite });
     this.worker = worker;
     this.mode = mode;
 

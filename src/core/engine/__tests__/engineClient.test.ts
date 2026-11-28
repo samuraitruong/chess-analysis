@@ -444,7 +444,7 @@ describe('EngineClient', () => {
     const workers: MockStockfishWorker[] = [];
     const client = new EngineClient(() => {
       const w = new MockStockfishWorker();
-      if (workers.length === 0) {
+      if (workers.length < 2) {
         w.autoRespondUci = false;
       } else {
         w.autoRespondReady = false;
@@ -455,16 +455,35 @@ describe('EngineClient', () => {
 
     const uciInit = client.init();
     const uciRejection = expect(uciInit).rejects.toThrow('Stockfish response timeout');
-    await vi.advanceTimersByTimeAsync(20100);
+    await vi.advanceTimersByTimeAsync(40200);
     await uciRejection;
     expect(workers[0].terminated).toBe(true);
+    expect(workers[1].terminated).toBe(true);
 
     const readyInit = client.init();
     const readyRejection = expect(readyInit).rejects.toThrow('Stockfish response timeout');
     await vi.advanceTimersByTimeAsync(20100);
     await readyRejection;
-    expect(workers[1].terminated).toBe(true);
+    expect(workers[2].terminated).toBe(true);
 
+    client.dispose();
+  });
+
+  it('falls back to Lite Stockfish worker if full worker crashes during initialization', async () => {
+    const preferLiteFlags: boolean[] = [];
+    const client = new EngineClient((opts) => {
+      const preferLite = opts?.preferLite ?? false;
+      preferLiteFlags.push(preferLite);
+      const w = new MockStockfishWorker();
+      if (!preferLite) {
+        queueMicrotask(() => w.onerror?.(new Error('404 or OOM')));
+      }
+      return { worker: w, mode: 'single-thread' };
+    });
+
+    const mode = await client.init();
+    expect(mode).toBe('single-thread');
+    expect(preferLiteFlags).toEqual([false, true]);
     client.dispose();
   });
 
