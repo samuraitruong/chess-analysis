@@ -2,6 +2,7 @@ import { Award, Info } from 'lucide-react';
 import { CLASSIFICATION_META } from '../../core/review/accuracyAndElo';
 import type { GameReviewSummary, MoveReview } from '../../core/review/types';
 import type { MoveClassification } from '../../core/chess/types';
+import { useTranslation } from '../../i18n';
 
 const SHOWN_CLASSES: MoveClassification[] = [
   'brilliant',
@@ -32,6 +33,7 @@ export function ReviewSummaryCard({
   currentNodeId?: string;
   onSelectNode?: (nodeId: string) => void;
 }) {
+  const { t } = useTranslation();
   const reviewMoves = moves ?? summary.moves;
 
   const renderCountCell = (turn: 'w' | 'b', cls: MoveClassification, count: number) => {
@@ -128,7 +130,7 @@ export function ReviewSummaryCard({
                   >
                     {meta.symbol}
                   </span>
-                  <span className="font-medium text-slate-200">{meta.label}</span>
+                  <span className="font-medium text-slate-200">{t(`class.${cls}`)}</span>
                 </div>
               </div>
               {renderCountCell('b', cls, bCount)}

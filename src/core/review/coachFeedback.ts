@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import { getLocale, type SupportedLocale } from '../../i18n';
 import type { MoveClassification } from '../chess/types';
 import type { GamePhase } from './types';
 
@@ -52,6 +53,7 @@ export interface CoachInput {
   actualReplyUci?: string | null;
   bestReplyUci?: string | null;
   removedDefenderTarget?: string | null;
+  locale?: SupportedLocale;
 }
 
 const PIECE_WORTH: Record<string, number> = {
@@ -446,7 +448,48 @@ export function generateCoachFeedback(input: CoachInput): string {
     actualReplyUci,
     bestReplyUci,
     removedDefenderTarget,
+    locale = getLocale(),
   } = input;
+
+  if (locale === 'vi') {
+    if (legalMoveCount === 1) {
+      return `${san} là nước đi hợp lệ duy nhất trong thế cờ này (${evalAfterDisplay}).`;
+    }
+    const viReply = bestReplySan
+      ? actualReplyUci && bestReplyUci && actualReplyUci === bestReplyUci
+        ? `đối thủ đã trừng phạt bằng ${bestReplySan}`
+        : actualReplyUci && bestReplyUci && actualReplyUci !== bestReplyUci
+          ? `đối thủ có thể đã chơi ${bestReplySan}`
+          : `cho phép đối thủ đi ${bestReplySan}`
+      : null;
+
+    switch (classification) {
+      case 'book':
+        return openingName
+          ? `${san} là nước đi lý thuyết chuẩn trong ${openingName}.`
+          : `${san} tuân theo lý thuyết khai cuộc chuẩn.`;
+      case 'brilliant':
+        return `${san} là nước thí quân thiên tài (${evalAfterDisplay}), tạo ra thế tấn công quyết định.`;
+      case 'great':
+        return `${san} là nước đi duy nhất giữ vững lợi thế (${evalAfterDisplay}).`;
+      case 'best':
+        return `${san} là lựa chọn tối ưu của Stockfish (${evalAfterDisplay}).`;
+      case 'excellent':
+        return `${san} là nước đi rất chính xác, gần tương đương ${bestSan ?? 'nước tốt nhất'} (${evalAfterDisplay}).`;
+      case 'good':
+        return `${san} là nước đi ổn (${evalAfterDisplay})${bestSan ? `, dù ${bestSan} sắc bén hơn một chút` : ''}.`;
+      case 'inaccuracy':
+        return `${san} là nước thiếu chính xác (${evalAfterDisplay}). ${bestSan ? `${bestSan} giữ thế trận chặt chẽ hơn.` : ''}`.trim();
+      case 'mistake':
+        return `${san} là một sai lầm (${evalAfterDisplay}). ${bestSan ? `${bestSan} kiểm soát tốt hơn` : ''}${viReply ? `${bestSan ? ', trong khi ' : ''}${viReply}` : ''}.`.trim();
+      case 'miss':
+        return bestScoreTypeBefore === 'mate'
+          ? `${san} đã bỏ lỡ cơ hội chiếu hết! ${bestSan ? `${bestSan} ép chiếu hết ngay lập tức.` : ''}`.trim()
+          : `${san} bỏ lỡ cơ hội thắng lớn (${evalAfterDisplay})${bestSan ? ` với ${bestSan}` : ''}.`;
+      case 'blunder':
+        return `${san} là sai lầm nghiêm trọng (${evalAfterDisplay}). ${bestSan ? `Cần phải đi ${bestSan}` : ''}${viReply ? ` — ${viReply}` : ''}.`.trim();
+    }
+  }
 
   if (legalMoveCount === 1) {
     return `${san} is the only legal move in this position (${evalAfterDisplay}).`;

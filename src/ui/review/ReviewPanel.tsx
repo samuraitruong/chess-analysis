@@ -1,4 +1,5 @@
 import { Sparkles, X } from 'lucide-react';
+import { useTranslation } from '../../i18n';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 import { MoveAnnotationEditor } from '../analysis/MoveAnnotationEditor';
 import { VariationMoveList } from '../analysis/VariationMoveList';
@@ -8,6 +9,7 @@ import { WinChart } from './WinChart';
 
 /** Game Review sidebar combining review trigger/progress, summary card, Win% chart, Coach card, and move list. */
 export function ReviewPanel() {
+  const { t } = useTranslation();
   const tree = useAnalysisStore((s) => s.tree);
   const currentNodeId = useAnalysisStore((s) => s.currentNodeId);
   const reviewSummary = useAnalysisStore((s) => s.reviewSummary);
@@ -31,15 +33,17 @@ export function ReviewPanel() {
         <div className="bg-[#171A21] border border-emerald-500/30 rounded-xl p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium text-emerald-300">
-              Analyzing game at depth {engineSettings.reviewDepth} ({reviewProgress.completed}/
-              {reviewProgress.total})...
+              {t('review.running', {
+                done: reviewProgress.completed,
+                total: reviewProgress.total,
+              })}
             </span>
             <button
               type="button"
               onClick={cancelReview}
               className="text-slate-400 hover:text-white flex items-center gap-1"
             >
-              <X className="w-3.5 h-3.5" /> Cancel
+              <X className="w-3.5 h-3.5" /> {t('review.cancel')}
             </button>
           </div>
           <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
@@ -57,8 +61,8 @@ export function ReviewPanel() {
         >
           <Sparkles className="w-4 h-4" />
           {reviewSummary
-            ? `Re-run Game Review (Depth ${engineSettings.reviewDepth})`
-            : `Start Game Review (Depth ${engineSettings.reviewDepth})`}
+            ? `${t('review.rerun')} (${engineSettings.reviewDepth})`
+            : `${t('review.runFull')} (${engineSettings.reviewDepth})`}
         </button>
       )}
 

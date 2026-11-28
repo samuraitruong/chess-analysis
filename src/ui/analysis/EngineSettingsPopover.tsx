@@ -1,12 +1,14 @@
 import { SlidersHorizontal, X } from 'lucide-react';
 import { useState } from 'react';
 import type { BoardThemeId } from '../../core/engine/types';
+import { LOCALE_OPTIONS, useTranslation, type SupportedLocale } from '../../i18n';
 import { useAnalysisStore } from '../../state/useAnalysisStore';
 import { BOARD_THEMES } from '../board/boardThemes';
 
 /** Popover control for Stockfish depth/MultiPV/threads/hash and board visualization settings. */
 export function EngineSettingsPopover() {
   const [open, setOpen] = useState(false);
+  const { t, locale, setLocale } = useTranslation();
   const settings = useAnalysisStore((s) => s.engineSettings);
   const threadMode = useAnalysisStore((s) => s.threadMode);
   const update = useAnalysisStore((s) => s.updateEngineSettings);
@@ -22,17 +24,33 @@ export function EngineSettingsPopover() {
         className="px-2.5 py-2 md:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
       >
         <SlidersHorizontal className="w-4 h-4 md:w-3.5 md:h-3.5" />
-        <span className="hidden sm:inline">Settings</span>
+        <span className="hidden sm:inline">{t('nav.settings')}</span>
       </button>
 
       {open && (
         <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-80 max-h-[calc(100vh-5rem)] overflow-y-auto z-50 bg-[#171A21] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3.5 sm:space-y-3 text-sm sm:text-xs">
           <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-sm text-slate-100">Stockfish & Board Settings</h3>
+            <h3 className="font-semibold text-sm text-slate-100">{t('settings.title')}</h3>
             <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-white">
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          <label className="block space-y-1.5">
+            <span className="text-slate-300">{t('settings.language')}</span>
+            <select
+              value={locale}
+              aria-label="Language"
+              onChange={(e) => setLocale(e.target.value as SupportedLocale)}
+              className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-2 sm:px-2 sm:py-1.5 text-sm sm:text-xs text-slate-100"
+            >
+              {LOCALE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.nativeLabel} ({opt.label})
+                </option>
+              ))}
+            </select>
+          </label>
 
           <label className="block space-y-1">
             <div className="flex justify-between text-slate-300">

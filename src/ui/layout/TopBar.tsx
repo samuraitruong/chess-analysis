@@ -1,4 +1,5 @@
 import { Bot, Check, Crown, FolderOpen, History, LineChart, Save, Sparkles } from 'lucide-react';
+import { useTranslation } from '../../i18n';
 import { useAnalysisStore, type AnalysisMode } from '../../state/useAnalysisStore';
 import { EngineSettingsPopover } from '../analysis/EngineSettingsPopover';
 
@@ -10,6 +11,7 @@ export function TopBar({
   onOpenImport: () => void;
   onOpenHistory: () => void;
 }) {
+  const { t } = useTranslation();
   const mode = useAnalysisStore((s) => s.mode);
   const setMode = useAnalysisStore((s) => s.setMode);
   const threadMode = useAnalysisStore((s) => s.threadMode);
@@ -17,10 +19,10 @@ export function TopBar({
   const hasUnsavedChanges = useAnalysisStore((s) => s.hasUnsavedChanges);
   const saveCurrentGame = useAnalysisStore((s) => s.saveCurrentGame);
 
-  const modes: Array<{ id: AnalysisMode; label: string; icon: typeof Sparkles }> = [
-    { id: 'review', label: 'Game Review', icon: Sparkles },
-    { id: 'analysis', label: 'Analysis', icon: LineChart },
-    { id: 'play', label: 'Play vs Bot', icon: Bot },
+  const modes: Array<{ id: AnalysisMode; label: string; ariaLabel: string; icon: typeof Sparkles }> = [
+    { id: 'review', label: t('nav.review'), ariaLabel: 'Game Review', icon: Sparkles },
+    { id: 'analysis', label: t('nav.analysis'), ariaLabel: 'Analysis', icon: LineChart },
+    { id: 'play', label: t('nav.play'), ariaLabel: 'Play vs Bot', icon: Bot },
   ];
 
   return (
@@ -30,7 +32,7 @@ export function TopBar({
           <span className="w-8 h-8 rounded-lg bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
             <Crown className="w-4 h-4" />
           </span>
-          <span className="truncate">Grandmaster Studio</span>
+          <span className="truncate">{t('app.title')}</span>
         </div>
 
         <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-slate-800/90 text-slate-300 border border-slate-700 shrink-0">
@@ -43,7 +45,7 @@ export function TopBar({
                   : 'bg-emerald-400'
             }`}
           />
-          {threadMode === 'multi-thread' ? 'Multi-Thread WASM' : 'Single-Thread WASM'}
+          {threadMode === 'multi-thread' ? t('engine.multiThread') : t('engine.singleThread')}
         </span>
       </div>
 
@@ -55,7 +57,7 @@ export function TopBar({
             <button
               key={m.id}
               type="button"
-              aria-label={m.label}
+              aria-label={m.ariaLabel}
               aria-pressed={active}
               onClick={() => setMode(m.id)}
               className={`px-2.5 py-2.5 md:px-3 md:py-1.5 rounded-lg text-xs sm:text-sm md:text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
@@ -83,7 +85,7 @@ export function TopBar({
           }`}
         >
           {hasUnsavedChanges ? <Save className="w-4 h-4 md:w-3.5 md:h-3.5" /> : <Check className="w-4 h-4 md:w-3.5 md:h-3.5 text-emerald-400" />}
-          <span className="hidden sm:inline">{hasUnsavedChanges ? 'Save' : 'Saved'}</span>
+          <span className="hidden sm:inline">{hasUnsavedChanges ? t('nav.save') : t('nav.saved')}</span>
         </button>
         <button
           type="button"
@@ -92,7 +94,7 @@ export function TopBar({
           className="px-3 py-2 md:py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
         >
           <FolderOpen className="w-4 h-4 md:w-3.5 md:h-3.5" />
-          <span className="hidden xs:inline sm:inline">Import</span>
+          <span className="hidden xs:inline sm:inline">{t('nav.importShort')}</span>
         </button>
         <button
           type="button"
@@ -101,7 +103,7 @@ export function TopBar({
           className="px-2.5 py-2 md:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5"
         >
           <History className="w-4 h-4 md:w-3.5 md:h-3.5" />
-          <span className="hidden sm:inline">History</span>
+          <span className="hidden sm:inline">{t('nav.history')}</span>
         </button>
         <EngineSettingsPopover />
       </div>
