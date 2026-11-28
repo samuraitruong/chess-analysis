@@ -54,7 +54,7 @@ export function EngineSettingsPopover() {
 
           <label className="block space-y-1">
             <div className="flex justify-between text-slate-300">
-              <span>Live Analysis Depth</span>
+              <span>{t('settings.liveDepth')}</span>
               <span className="font-bold tabular-nums">{settings.depth}</span>
             </div>
             <input
@@ -69,7 +69,7 @@ export function EngineSettingsPopover() {
 
           <label className="block space-y-1">
             <div className="flex justify-between text-slate-300">
-              <span>Engine Lines (MultiPV)</span>
+              <span>{t('settings.multiPv')}</span>
               <span className="font-bold tabular-nums">{settings.multiPv}</span>
             </div>
             <input
@@ -84,7 +84,7 @@ export function EngineSettingsPopover() {
 
           <label className="block space-y-1">
             <div className="flex justify-between text-slate-300">
-              <span>Board Arrows Shown</span>
+              <span>{t('settings.arrowsShown')}</span>
               <span className="font-bold tabular-nums">{settings.visibleArrowCount}</span>
             </div>
             <input
@@ -99,7 +99,7 @@ export function EngineSettingsPopover() {
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
-              <span className="text-slate-300">Review Depth</span>
+              <span className="text-slate-300">{t('settings.reviewDepth')}</span>
               <select
                 value={settings.reviewDepth}
                 onChange={(e) => void update({ reviewDepth: Number(e.target.value) as 12 | 16 | 18 | 20 })}
@@ -113,7 +113,7 @@ export function EngineSettingsPopover() {
             </label>
 
             <label className="block space-y-1">
-              <span className="text-slate-300">Hash (MB)</span>
+              <span className="text-slate-300">{t('settings.hashMb')}</span>
               <select
                 value={settings.hashMb}
                 onChange={(e) =>
@@ -132,7 +132,10 @@ export function EngineSettingsPopover() {
 
           <label className="block space-y-1">
             <div className="flex justify-between text-slate-300">
-              <span>Threads ({threadMode === 'multi-thread' ? 'Multi-Thread' : 'Single-Thread'})</span>
+              <span>
+                {t('settings.threads')} (
+                {threadMode === 'multi-thread' ? t('engine.multiThread') : t('engine.singleThread')})
+              </span>
               <span className="font-bold tabular-nums">
                 {threadMode === 'multi-thread' ? settings.threads : 1}
               </span>
@@ -149,7 +152,7 @@ export function EngineSettingsPopover() {
           </label>
 
           <label className="block space-y-1.5">
-            <span className="text-slate-300">Board Theme</span>
+            <span className="text-slate-300">{t('settings.boardTheme')}</span>
             <select
               value={settings.boardTheme}
               onChange={(e) => void update({ boardTheme: e.target.value as BoardThemeId })}
@@ -165,7 +168,7 @@ export function EngineSettingsPopover() {
 
           <div className="flex flex-col gap-2.5 sm:gap-1.5 pt-1">
             <label className="flex items-center justify-between text-slate-300">
-              <span>Show Engine Arrows</span>
+              <span>{t('settings.showArrows')}</span>
               <input
                 type="checkbox"
                 checked={settings.showArrows}
@@ -174,7 +177,7 @@ export function EngineSettingsPopover() {
               />
             </label>
             <label className="flex items-center justify-between text-slate-300">
-              <span>Show Opponent Threat</span>
+              <span>{t('settings.showThreat')}</span>
               <input
                 type="checkbox"
                 checked={settings.showThreat}
@@ -183,7 +186,7 @@ export function EngineSettingsPopover() {
               />
             </label>
             <label className="flex items-center justify-between text-slate-300">
-              <span>Sound Effects</span>
+              <span>{t('settings.soundEnabled')}</span>
               <input
                 type="checkbox"
                 checked={settings.soundEnabled}
