@@ -18,6 +18,32 @@ import { useAnalysisStore } from '../../state/useAnalysisStore';
 import { BoardSetupEditor } from './BoardSetupEditor';
 
 type Tab = 'pgn' | 'chesscom' | 'lichess' | 'setup' | 'samples';
+type OnlinePlatform = 'chesscom' | 'lichess';
+
+const USERNAME_STORAGE_KEYS: Record<OnlinePlatform, string> = {
+  chesscom: 'chess-analysis:username:chesscom',
+  lichess: 'chess-analysis:username:lichess',
+};
+
+function readStoredUsername(platform: OnlinePlatform): string {
+  try {
+    return typeof localStorage !== 'undefined'
+      ? localStorage.getItem(USERNAME_STORAGE_KEYS[platform]) ?? ''
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredUsername(platform: OnlinePlatform, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(USERNAME_STORAGE_KEYS[platform], value);
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
 
 /** Modal dialog for importing PGN/FEN (single or multi-game), fetching Chess.com/Lichess games, setting up boards, or loading sample games. */
 export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -31,7 +57,10 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
   const [pgnGames, setPgnGames] = useState<ParsedPgnGameSummary[]>([]);
   const [selectedCollectionId, setSelectedCollectionId] = useState('');
   const [newCollectionName, setNewCollectionName] = useState('');
-  const [username, setUsername] = useState('');
+  const [usernames, setUsernames] = useState<Record<OnlinePlatform, string>>(() => ({
+    chesscom: readStoredUsername('chesscom'),
+    lichess: readStoredUsername('lichess'),
+  }));
   const [games, setGames] = useState<ImportedGameSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,18 +132,20 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
     }
   };
 
-  const handleFetchOnline = async (platform: 'chesscom' | 'lichess') => {
+  const handleFetchOnline = async (platform: OnlinePlatform) => {
+    const targetUser = usernames[platform].trim();
+    writeStoredUsername(platform, targetUser);
     setError(null);
     setLoading(true);
     setGames([]);
     try {
       if (platform === 'chesscom') {
-        const archives = await fetchChessComArchives(username);
+        const archives = await fetchChessComArchives(targetUser);
         if (archives.length === 0) throw new Error('No game archives found for this user.');
         const fetched = await fetchChessComMonthGames(archives[0]);
         setGames(fetched.slice(0, 30));
       } else {
-        const fetched = await fetchLichessUserGames(username, 25);
+        const fetched = await fetchLichessUserGames(targetUser, 25);
         setGames(fetched);
       }
     } catch (err) {
@@ -315,8 +346,12 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
               <div className="flex gap-2">
                 <input
                   type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  value={usernames[tab]}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setUsernames((prev) => ({ ...prev, [tab]: nextVal }));
+                    writeStoredUsername(tab, nextVal);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !loading) {
                       e.preventDefault();
