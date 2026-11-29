@@ -49,8 +49,20 @@ describe('VariationMoveList', () => {
     render(<VariationMoveList />);
 
     expect(screen.getByText('Dubious opening choice.')).toBeInTheDocument();
-    expect(screen.getByText('0:59:10')).toBeInTheDocument();
+    expect(screen.getByText('59:10')).toBeInTheDocument();
     expect(screen.getByText('?')).toBeInTheDocument();
+  });
+
+  it('formats Chess.com day.hh:mm:ss and hh:mm:ss clocks concisely', () => {
+    const tree = createTreeFromPgn(
+      '1. e4 { [%clk 0.00:33:33] } 1... e5 { [%clk 1:05:09] } 2. Nf3 { [%clk 2.03:04:05] }'
+    );
+    useAnalysisStore.setState({ tree, currentNodeId: tree.rootId });
+    render(<VariationMoveList />);
+
+    expect(screen.getByText('33:33')).toBeInTheDocument();
+    expect(screen.getByText('1:05:09')).toBeInTheDocument();
+    expect(screen.getByText('2d 03:04:05')).toBeInTheDocument();
   });
 
   it('shows mini-board popover when hovering a move', () => {

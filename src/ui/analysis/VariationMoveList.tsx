@@ -1,5 +1,6 @@
 import { ArrowUpCircle, Clock, Trash2 } from 'lucide-react';
 import { Fragment, useState } from 'react';
+import { formatClock } from '../../core/chess/formatClock';
 import type { MoveNode } from '../../core/chess/types';
 import { getMainLineIds } from '../../core/chess/variationTree';
 import { CLASSIFICATION_META } from '../../core/review/accuracyAndElo';
@@ -72,7 +73,7 @@ export function VariationMoveList() {
               }`}
             >
               <Clock className="w-2.5 h-2.5" />
-              {node.clock}
+              {formatClock(node.clock)}
             </span>
           )}
           {meta && (
