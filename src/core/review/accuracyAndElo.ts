@@ -17,9 +17,9 @@ export function emptyClassificationCounts(): ClassificationCounts {
   };
 }
 
-/** Convert win-percentage loss into a 0..100 move accuracy score using a strict exponential curve. */
+/** Convert win-percentage loss into a 0..100 move accuracy score using the standard CAPS exponential curve. */
 export function computeMoveAccuracy(winPctLoss: number): number {
-  const raw = 103.1668 * Math.exp(-0.075 * Math.max(0, winPctLoss)) - 3.1669;
+  const raw = 103.1668 * Math.exp(-0.04354 * Math.max(0, winPctLoss)) - 3.1669;
   return Math.max(0, Math.min(100, Number(raw.toFixed(2))));
 }
 
