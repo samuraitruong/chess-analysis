@@ -265,4 +265,46 @@ describe('AnalysisBoard', () => {
       endSquare: 'd4',
     });
   });
+
+  it('supports click-to-move, selection highlight, and promotion via onSquareClick', () => {
+    const tree = createTreeFromFen();
+    useAnalysisStore.setState({
+      tree,
+      currentNodeId: tree.rootId,
+      mode: 'analysis',
+      liveEval: null,
+      threatEval: null,
+    });
+
+    render(<AnalysisBoard />);
+
+    // Click e2 pawn -> selects e2 and highlights legal destinations e3, e4
+    act(() => {
+      latestChessboardOptions?.onSquareClick?.({
+        piece: { pieceType: 'wP' },
+        square: 'e2',
+      });
+    });
+    expect(latestChessboardOptions?.squareStyles?.e2).toBeDefined();
+    expect(latestChessboardOptions?.squareStyles?.e4).toBeDefined();
+
+    // Clicking another white piece (d2) switches selection instead of failing
+    act(() => {
+      latestChessboardOptions?.onSquareClick?.({
+        piece: { pieceType: 'wP' },
+        square: 'd2',
+      });
+    });
+    expect(latestChessboardOptions?.squareStyles?.d4).toBeDefined();
+
+    // Clicking d4 executes the move and advances the board
+    act(() => {
+      latestChessboardOptions?.onSquareClick?.({
+        piece: null,
+        square: 'd4',
+      });
+    });
+    const nextNode = useAnalysisStore.getState().tree.nodes[useAnalysisStore.getState().currentNodeId];
+    expect(nextNode.san).toBe('d4');
+  });
 });

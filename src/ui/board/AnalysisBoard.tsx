@@ -1,5 +1,5 @@
 import { Chess, type Square } from 'chess.js';
-import { useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import { Chessboard, type Arrow, type ChessboardOptions } from 'react-chessboard';
 import { computeMaterialSummary } from '../../core/chess/variationTree';
 import { formatEvalDisplay } from '../../core/review/winProbability';
@@ -54,6 +54,7 @@ export function AnalysisBoard() {
   const playBoardMove = useAnalysisStore((s) => s.playBoardMove);
 
   const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string } | null>(null);
+  const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
 
   const currentNode = tree.nodes[currentNodeId] ?? tree.nodes[tree.rootId];
   const fen = currentNode.fen;
@@ -62,6 +63,7 @@ export function AnalysisBoard() {
 
   useEffect(() => {
     setPendingPromo(null);
+    setSelectedSquare(null);
   }, [fen]);
 
   const currentLiveEval = liveEval?.fen === fen ? liveEval : null;
@@ -134,13 +136,66 @@ export function AnalysisBoard() {
     mode,
   ]);
 
-  const lastMoveSquares = useMemo(() => {
-    if (!currentNode.uci || currentNode.uci.length < 4) return {};
-    const from = currentNode.uci.slice(0, 2);
-    const to = currentNode.uci.slice(2, 4);
-    const highlight = { backgroundColor: 'rgba(250, 204, 21, 0.25)' };
-    return { [from]: highlight, [to]: highlight };
-  }, [currentNode.uci]);
+  const squareStyles = useMemo(() => {
+    const styles: Record<string, CSSProperties> = {};
+    if (currentNode.uci && currentNode.uci.length >= 4) {
+      const from = currentNode.uci.slice(0, 2);
+      const to = currentNode.uci.slice(2, 4);
+      const highlight = { backgroundColor: 'rgba(250, 204, 21, 0.25)' };
+      styles[from] = highlight;
+      styles[to] = highlight;
+    }
+
+    if (selectedSquare) {
+      styles[selectedSquare] = { backgroundColor: 'rgba(16, 185, 129, 0.42)' };
+      try {
+        const chess = new Chess(fen);
+        const legalMoves = chess.moves({ square: selectedSquare as Square, verbose: true });
+        for (const m of legalMoves) {
+          styles[m.to] = m.captured
+            ? {
+                background:
+                  'radial-gradient(circle, transparent 60%, rgba(16, 185, 129, 0.52) 64%, rgba(16, 185, 129, 0.52) 76%, transparent 80%)',
+              }
+            : {
+                background:
+                  'radial-gradient(circle, rgba(16, 185, 129, 0.48) 22%, transparent 25%)',
+              };
+        }
+      } catch {
+        // Ignore invalid FEN edge cases
+      }
+    }
+
+    return styles;
+  }, [currentNode.uci, fen, selectedSquare]);
+
+  const attemptMove = (sourceSquare: string, targetSquare: string): boolean => {
+    if (!targetSquare || sourceSquare === targetSquare) return false;
+    const chess = new Chess(fen);
+    const piece = chess.get(sourceSquare as Square);
+    const isPawn = piece?.type === 'p';
+    const isPromoRank =
+      (piece?.color === 'w' && targetSquare[1] === '8') ||
+      (piece?.color === 'b' && targetSquare[1] === '1');
+
+    if (isPawn && isPromoRank) {
+      const legal = chess
+        .moves({ verbose: true })
+        .some((m) => m.from === sourceSquare && m.to === targetSquare && m.promotion);
+      if (legal) {
+        setPendingPromo({ from: sourceSquare, to: targetSquare });
+        setSelectedSquare(null);
+        return false;
+      }
+    }
+
+    const moved = playBoardMove(sourceSquare, targetSquare);
+    if (moved) {
+      setSelectedSquare(null);
+    }
+    return moved;
+  };
 
   const lastDestSquare = currentNode.uci.length >= 4 ? currentNode.uci.slice(2, 4) : null;
 
@@ -150,29 +205,36 @@ export function AnalysisBoard() {
     arrows,
     allowDrawingArrows: mode !== 'play',
     clearArrowsOnPositionChange: true,
-    squareStyles: lastMoveSquares,
+    squareStyles,
     lightSquareStyle: { backgroundColor: theme.light },
     darkSquareStyle: { backgroundColor: theme.dark },
     animationDurationInMs: 140,
     onPieceDrop: ({ sourceSquare, targetSquare }) => {
-      if (!targetSquare || sourceSquare === targetSquare) return false;
-      const chess = new Chess(fen);
-      const piece = chess.get(sourceSquare as Square);
-      const isPawn = piece?.type === 'p';
-      const isPromoRank =
-        (piece?.color === 'w' && targetSquare[1] === '8') ||
-        (piece?.color === 'b' && targetSquare[1] === '1');
-
-      if (isPawn && isPromoRank) {
-        const legal = chess
-          .moves({ verbose: true })
-          .some((m) => m.from === sourceSquare && m.to === targetSquare && m.promotion);
-        if (legal) {
-          setPendingPromo({ from: sourceSquare, to: targetSquare });
-          return false;
-        }
+      if (!targetSquare) return false;
+      return attemptMove(sourceSquare, targetSquare);
+    },
+    onSquareClick: ({ square }) => {
+      if (selectedSquare === square) {
+        setSelectedSquare(null);
+        return;
       }
-      return playBoardMove(sourceSquare, targetSquare);
+
+      if (selectedSquare) {
+        const moved = attemptMove(selectedSquare, square);
+        if (moved) return;
+      }
+
+      try {
+        const chess = new Chess(fen);
+        const clickedPiece = chess.get(square as Square);
+        if (clickedPiece && clickedPiece.color === chess.turn()) {
+          setSelectedSquare(square);
+        } else {
+          setSelectedSquare(null);
+        }
+      } catch {
+        setSelectedSquare(null);
+      }
     },
     squareRenderer: ({ square, children }) => (
       <div className="relative w-full h-full">
