@@ -1,4 +1,4 @@
-import { Bot, Check, Crown, FolderOpen, History, LineChart, Save, Sparkles } from 'lucide-react';
+import { Bot, Check, FolderOpen, History, LineChart, Save, Sparkles } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { useAnalysisStore, type AnalysisMode } from '../../state/useAnalysisStore';
 import { EngineSettingsPopover } from '../analysis/EngineSettingsPopover';
@@ -29,9 +29,11 @@ export function TopBar({
     <header className="px-3 py-2.5 md:h-14 md:py-0 md:px-4 border-b border-slate-800 bg-[#14171D] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-3 shrink-0">
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="flex items-center gap-2 font-bold text-slate-100 text-sm sm:text-base">
-          <span className="w-8 h-8 rounded-lg bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
-            <Crown className="w-4 h-4" />
-          </span>
+          <img
+            src="/icon.svg"
+            alt=""
+            className="w-8 h-8 rounded-lg shrink-0 shadow-sm"
+          />
           <span className="truncate">{t('app.title')}</span>
         </div>
 

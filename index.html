@@ -2,8 +2,50 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Grandmaster Studio — Chess Analysis & Game Review</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Grandmaster Studio — Chess Analysis &amp; Game Review</title>
+    <meta
+      name="description"
+      content="Client-side Stockfish chess analysis, game review with move classifications and coach feedback, accuracy & Elo estimation, and adaptive bot sparring."
+    />
+
+    <!-- PWA & Mobile Web App -->
+    <meta name="theme-color" content="#0F1115" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="GM Studio" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Icons -->
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Grandmaster Studio" />
+    <meta property="og:title" content="Grandmaster Studio — Chess Analysis & Game Review" />
+    <meta
+      property="og:description"
+      content="Analyze chess games locally with Stockfish WASM, get move-by-move coach feedback, accuracy & Elo estimates, and spar against an adaptive bot."
+    />
+    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Grandmaster Studio chess analysis board, evaluation bar, and game review"
+    />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Grandmaster Studio — Chess Analysis & Game Review" />
+    <meta
+      name="twitter:description"
+      content="Analyze chess games locally with Stockfish WASM, get move-by-move coach feedback, accuracy & Elo estimates, and spar against an adaptive bot."
+    />
+    <meta name="twitter:image" content="/og-image.png" />
   </head>
   <body class="bg-[#0F1115] text-slate-100 antialiased selection:bg-emerald-500/30">
     <div id="root"></div>
