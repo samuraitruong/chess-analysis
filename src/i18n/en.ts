@@ -100,6 +100,7 @@ export const en = {
   'import.searchHint': 'Search a username to load their recent games.',
   'import.foundGames': 'Found {count} games in PGN — select one to analyze:',
   'import.backToPgn': 'Back to PGN text',
+  'import.monthLabel': 'Month',
 
   'setup.whiteToMove': 'White to move',
   'setup.blackToMove': 'Black to move',

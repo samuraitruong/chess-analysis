@@ -102,6 +102,7 @@ export const vi: TranslationDict = {
   'import.searchHint': 'Nhập tên người chơi để tải các ván gần đây.',
   'import.foundGames': 'Tìm thấy {count} ván trong PGN — chọn 1 ván để phân tích:',
   'import.backToPgn': 'Quay lại nhập PGN',
+  'import.monthLabel': 'Tháng',
 
   'setup.whiteToMove': 'Trắng đi',
   'setup.blackToMove': 'Đen đi',

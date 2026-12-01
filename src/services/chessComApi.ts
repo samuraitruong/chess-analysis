@@ -71,3 +71,40 @@ export async function fetchChessComMonthGames(archiveUrl: string): Promise<Impor
 
   return games;
 }
+
+/** Formats a Chess.com archive URL (`.../games/YYYY/MM`) as `YYYY-MM`. */
+export function formatChessComArchiveLabel(archiveUrl: string): string {
+  const match = archiveUrl.match(/\/games\/(\d{4})\/(\d{2})\/?$/);
+  return match ? `${match[1]}-${match[2]}` : archiveUrl;
+}
+
+/**
+ * Fetches recent games across Chess.com monthly archives (newest first) until `limit` games
+ * are collected or `maxMonthsToScan` archives are checked, skipping empty current months.
+ */
+export async function fetchChessComRecentGames(
+  archives: string[],
+  limit = 30,
+  maxMonthsToScan = 6
+): Promise<{ games: ImportedGameSummary[]; activeArchiveUrl: string | null }> {
+  const collected: ImportedGameSummary[] = [];
+  let firstNonEmptyArchive: string | null = null;
+  const scanCount = Math.min(archives.length, maxMonthsToScan);
+
+  for (let i = 0; i < scanCount; i++) {
+    const archiveUrl = archives[i];
+    const monthGames = await fetchChessComMonthGames(archiveUrl);
+    if (monthGames.length > 0 && !firstNonEmptyArchive) {
+      firstNonEmptyArchive = archiveUrl;
+    }
+    collected.push(...monthGames);
+    if (collected.length >= limit) {
+      break;
+    }
+  }
+
+  return {
+    games: collected.slice(0, limit),
+    activeArchiveUrl: firstNonEmptyArchive ?? archives[0] ?? null,
+  };
+}

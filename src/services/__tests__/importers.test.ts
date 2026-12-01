@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchChessComArchives, fetchChessComMonthGames } from '../chessComApi';
+import {
+  fetchChessComArchives,
+  fetchChessComMonthGames,
+  fetchChessComRecentGames,
+  formatChessComArchiveLabel,
+} from '../chessComApi';
 import { fetchLichessUserGames } from '../lichessApi';
 
 describe('external game importers', () => {
@@ -44,6 +49,43 @@ describe('external game importers', () => {
     expect(games[0].whiteElo).toBe('3100');
 
     await expect(fetchChessComArchives('nobody_here')).rejects.toThrow(/not found/i);
+  });
+
+  it('skips empty current-month Chess.com archives and falls back to previous months', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ games: [] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          games: [
+            {
+              url: 'https://www.chess.com/game/live/99',
+              pgn: '[Result "1-0"]\n\n1. e4 e5 1-0',
+              white: { username: 'samuraitruong', rating: 1800 },
+              black: { username: 'opp', rating: 1790 },
+            },
+          ],
+        }),
+      });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const archives = [
+      'https://api.chess.com/pub/player/samuraitruong/games/2026/12',
+      'https://api.chess.com/pub/player/samuraitruong/games/2026/11',
+    ];
+    expect(formatChessComArchiveLabel(archives[0])).toBe('2026-12');
+
+    const result = await fetchChessComRecentGames(archives, 30);
+    expect(result.games).toHaveLength(1);
+    expect(result.activeArchiveUrl).toBe(archives[1]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('surfaces Chess.com 429 rate limit errors and reverses archive/game order', async () => {

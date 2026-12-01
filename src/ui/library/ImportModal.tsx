@@ -10,6 +10,8 @@ import { createTreeFromFen } from '../../core/chess/variationTree';
 import {
   fetchChessComArchives,
   fetchChessComMonthGames,
+  fetchChessComRecentGames,
+  formatChessComArchiveLabel,
   type ImportedGameSummary,
 } from '../../services/chessComApi';
 import { fetchLichessUserGames } from '../../services/lichessApi';
@@ -64,6 +66,8 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
     lichess: readStoredUsername('lichess'),
   }));
   const [games, setGames] = useState<ImportedGameSummary[]>([]);
+  const [chessComArchives, setChessComArchives] = useState<string[]>([]);
+  const [selectedArchiveUrl, setSelectedArchiveUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,16 +144,34 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
     setError(null);
     setLoading(true);
     setGames([]);
+    setChessComArchives([]);
+    setSelectedArchiveUrl('');
     try {
       if (platform === 'chesscom') {
         const archives = await fetchChessComArchives(targetUser);
         if (archives.length === 0) throw new Error('No game archives found for this user.');
-        const fetched = await fetchChessComMonthGames(archives[0]);
-        setGames(fetched.slice(0, 30));
+        setChessComArchives(archives);
+        const { games: fetched, activeArchiveUrl } = await fetchChessComRecentGames(archives, 30);
+        setSelectedArchiveUrl(activeArchiveUrl ?? archives[0]);
+        setGames(fetched);
       } else {
         const fetched = await fetchLichessUserGames(targetUser, 25);
         setGames(fetched);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch games.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelectChessComMonth = async (archiveUrl: string) => {
+    setSelectedArchiveUrl(archiveUrl);
+    setError(null);
+    setLoading(true);
+    try {
+      const fetched = await fetchChessComMonthGames(archiveUrl);
+      setGames(fetched.slice(0, 50));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch games.');
     } finally {
@@ -208,6 +230,8 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                 setTab(id);
                 setError(null);
                 setGames([]);
+                setChessComArchives([]);
+                setSelectedArchiveUrl('');
               }}
               className={`px-3 py-2 font-medium border-b-2 transition-colors whitespace-nowrap ${
                 tab === id
@@ -380,6 +404,27 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                 </button>
               </div>
 
+              {tab === 'chesscom' && chessComArchives.length > 0 && (
+                <div className="flex items-center gap-2 text-xs">
+                  <label htmlFor="chesscom-month-select" className="text-slate-400">
+                    {t('import.monthLabel')}
+                  </label>
+                  <select
+                    id="chesscom-month-select"
+                    value={selectedArchiveUrl}
+                    disabled={loading}
+                    onChange={(e) => void handleSelectChessComMonth(e.target.value)}
+                    className="rounded-lg bg-[#0F1115] border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                  >
+                    {chessComArchives.map((url) => (
+                      <option key={url} value={url}>
+                        {formatChessComArchiveLabel(url)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="divide-y divide-slate-800 max-h-64 overflow-y-auto border border-slate-800 rounded-lg">
                 {games.map((g) => (
                   <button
@@ -404,7 +449,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                 ))}
                 {!loading && games.length === 0 && (
                   <div className="p-4 text-center text-xs text-slate-500">
-                    Search a username to load their recent games.
+                    {t('import.searchHint')}
                   </div>
                 )}
               </div>
