@@ -285,8 +285,20 @@ describe('AnalysisBoard', () => {
         square: 'e2',
       });
     });
-    expect(latestChessboardOptions?.squareStyles?.e2).toBeDefined();
+    expect(latestChessboardOptions?.squareStyles?.e2).toMatchObject({
+      backgroundColor: expect.stringContaining('16, 185, 129'),
+      boxShadow: expect.stringContaining('inset'),
+    });
     expect(latestChessboardOptions?.squareStyles?.e4).toBeDefined();
+
+    // squareRenderer applies squareStyles directly so custom squareRenderer preserves highlights
+    const renderedSquare = latestChessboardOptions?.squareRenderer?.({
+      piece: { pieceType: 'wP' },
+      square: 'e2',
+      children: null,
+    });
+    expect(renderedSquare).toBeTruthy();
+    expect((renderedSquare as { props?: { style?: { backgroundColor?: string } } })?.props?.style?.backgroundColor).toContain('16, 185, 129');
 
     // Clicking another white piece (d2) switches selection instead of failing
     act(() => {

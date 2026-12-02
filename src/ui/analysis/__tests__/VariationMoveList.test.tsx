@@ -77,4 +77,18 @@ describe('VariationMoveList', () => {
     fireEvent.mouseLeave(e5Btn);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
+
+  it('colors reviewed move names with their classification color', () => {
+    const tree = createTreeFromPgn('1. e4 e5');
+    const e4Id = tree.nodes[tree.rootId].childrenIds[0];
+    const e5Id = tree.nodes[e4Id].childrenIds[0];
+    tree.nodes[e4Id] = { ...tree.nodes[e4Id], classification: 'blunder' };
+    tree.nodes[e5Id] = { ...tree.nodes[e5Id], classification: 'brilliant' };
+
+    useAnalysisStore.setState({ tree, currentNodeId: tree.rootId });
+    render(<VariationMoveList />);
+
+    expect(screen.getByText('e4')).toHaveStyle({ color: '#ef4444' });
+    expect(screen.getByText('e5')).toHaveStyle({ color: '#2dd4bf' });
+  });
 });

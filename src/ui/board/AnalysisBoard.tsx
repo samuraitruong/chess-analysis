@@ -147,7 +147,10 @@ export function AnalysisBoard() {
     }
 
     if (selectedSquare) {
-      styles[selectedSquare] = { backgroundColor: 'rgba(16, 185, 129, 0.42)' };
+      styles[selectedSquare] = {
+        backgroundColor: 'rgba(16, 185, 129, 0.48)',
+        boxShadow: 'inset 0 0 0 3px rgba(52, 211, 153, 0.9)',
+      };
       try {
         const chess = new Chess(fen);
         const legalMoves = chess.moves({ square: selectedSquare as Square, verbose: true });
@@ -237,7 +240,7 @@ export function AnalysisBoard() {
       }
     },
     squareRenderer: ({ square, children }) => (
-      <div className="relative w-full h-full">
+      <div className="relative w-full h-full" style={squareStyles[square]}>
         {children}
         {mode === 'review' &&
           currentNode.classification &&

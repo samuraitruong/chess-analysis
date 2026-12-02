@@ -61,7 +61,10 @@ export function VariationMoveList() {
             : 'text-slate-200 hover:bg-slate-800'
         }`}
       >
-        <span className="truncate">
+        <span
+          className="truncate"
+          style={meta ? { color: isActive ? '#fff' : meta.color } : undefined}
+        >
           {node.san}
           {node.nag && <span className="text-amber-300 font-bold">{node.nag}</span>}
         </span>
