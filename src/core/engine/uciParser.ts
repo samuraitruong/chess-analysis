@@ -1,6 +1,25 @@
 import { Chess } from 'chess.js';
 import type { PvLine } from './types';
 
+const HUMAN_WDL_TEMPERATURE = 1.8;
+
+/**
+ * Converts White-normalized WDL per-mille counts into human-calibrated Expected Points [0.1..99.9].
+ */
+export function wdlToExpectedPointsPct(wdlWhite: {
+  win: number;
+  draw: number;
+  loss: number;
+}): number {
+  const total = wdlWhite.win + wdlWhite.draw + wdlWhite.loss;
+  if (!Number.isFinite(total) || total <= 0) return 50;
+  const rawEp = (wdlWhite.win + 0.5 * wdlWhite.draw) / total;
+  const clamped = Math.max(0.0005, Math.min(0.9995, rawEp));
+  const logit = Math.log(clamped / (1 - clamped));
+  const humanEp = 100 / (1 + Math.exp(-logit / HUMAN_WDL_TEMPERATURE));
+  return Math.max(0.1, Math.min(99.9, humanEp));
+}
+
 /**
  * Converts a White-normalized centipawn or mate score into White's expected win percentage [0..100].
  */
@@ -55,6 +74,7 @@ export function parseUciInfoLine(line: string, fen: string): PvLine | null {
   let multipv = 1;
   let scoreType: 'cp' | 'mate' | null = null;
   let rawScore = 0;
+  let rawWdl: { win: number; draw: number; loss: number } | undefined;
   let nodes = 0;
   let nps = 0;
   let pvIndex = -1;
@@ -72,6 +92,13 @@ export function parseUciInfoLine(line: string, fen: string): PvLine | null {
       if (kind === 'cp' || kind === 'mate') {
         scoreType = kind;
         rawScore = Number(tokens[++i]);
+      }
+    } else if (tok === 'wdl' && tokens[i + 3]) {
+      const w = Number(tokens[++i]);
+      const d = Number(tokens[++i]);
+      const l = Number(tokens[++i]);
+      if (Number.isFinite(w) && Number.isFinite(d) && Number.isFinite(l) && w + d + l > 0) {
+        rawWdl = { win: w, draw: d, loss: l };
       }
     } else if (tok === 'nodes' && tokens[i + 1]) {
       nodes = Number(tokens[++i]);
@@ -91,6 +118,11 @@ export function parseUciInfoLine(line: string, fen: string): PvLine | null {
   const sideToMove = fen.split(' ')[1] === 'b' ? 'b' : 'w';
   const flipped = sideToMove === 'b' ? -rawScore : rawScore;
   const normalizedScore = flipped === 0 ? 0 : flipped;
+  const wdlWhite = rawWdl
+    ? sideToMove === 'b'
+      ? { win: rawWdl.loss, draw: rawWdl.draw, loss: rawWdl.win }
+      : rawWdl
+    : undefined;
   const uciMoves = tokens.slice(pvIndex);
   const sanMoves = uciMovesToSan(fen, uciMoves);
 
@@ -100,7 +132,11 @@ export function parseUciInfoLine(line: string, fen: string): PvLine | null {
     seldepth,
     scoreType,
     score: normalizedScore,
-    winPct: cpOrMateToWinPct(scoreType, normalizedScore),
+    winPct:
+      scoreType === 'cp' && wdlWhite
+        ? wdlToExpectedPointsPct(wdlWhite)
+        : cpOrMateToWinPct(scoreType, normalizedScore),
+    ...(wdlWhite ? { wdl: wdlWhite } : {}),
     nodes,
     nps,
     uciMoves,

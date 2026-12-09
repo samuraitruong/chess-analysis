@@ -140,6 +140,7 @@ export class EngineClient {
       this.send('uci');
       await this.waitForLine((l) => l === 'uciok', 20000);
       this.assertActiveGeneration(expectedGen);
+      this.send('setoption name UCI_ShowWDL value true');
       this.send('isready');
       await this.waitForLine((l) => l === 'readyok', 20000);
       this.assertActiveGeneration(expectedGen);
@@ -200,9 +201,29 @@ export class EngineClient {
     ponderUci: string | null,
     isComplete: boolean
   ): EngineEvaluation {
-    const lines = Array.from(search.linesByMultipv.values())
-      .filter((l) => l.multipv <= search.multiPv)
-      .sort((a, b) => a.multipv - b.multipv);
+    const rawLines = Array.from(search.linesByMultipv.values()).filter(
+      (l) => l.multipv <= search.multiPv
+    );
+    const dedupedByFirstMove = new Map<string, PvLine>();
+    const noMoveLines: PvLine[] = [];
+    for (const line of rawLines) {
+      const firstMove = line.uciMoves[0];
+      if (!firstMove) {
+        noMoveLines.push(line);
+        continue;
+      }
+      const existing = dedupedByFirstMove.get(firstMove);
+      if (
+        !existing ||
+        line.depth > existing.depth ||
+        (line.depth === existing.depth && line.multipv < existing.multipv)
+      ) {
+        dedupedByFirstMove.set(firstMove, line);
+      }
+    }
+    const lines = [...dedupedByFirstMove.values(), ...noMoveLines].sort(
+      (a, b) => a.multipv - b.multipv
+    );
 
     return {
       fen: search.fen,
@@ -388,6 +409,8 @@ export class EngineClient {
 
   private runSearch(params: {
     fen: string;
+    startFen?: string;
+    moves?: string[];
     targetDepth: number;
     multiPv: number;
     goCommand: string;
@@ -435,13 +458,19 @@ export class EngineClient {
         if (params.signal) params.signal.removeEventListener('abort', onAbort);
       };
 
-      this.send(`position fen ${params.fen}`);
+      const positionCmd =
+        params.moves && params.moves.length > 0
+          ? `position ${params.startFen ? `fen ${params.startFen}` : 'startpos'} moves ${params.moves.join(' ')}`
+          : `position fen ${params.fen}`;
+      this.send(positionCmd);
       this.send(params.goCommand);
     });
   }
 
   async analyzePosition(params: {
     fen: string;
+    startFen?: string;
+    moves?: string[];
     depth: number;
     multiPv: number;
     maxTimeMs?: number;
@@ -485,6 +514,8 @@ export class EngineClient {
 
       const searchPromise = this.runSearch({
         fen: params.fen,
+        startFen: params.startFen,
+        moves: params.moves,
         targetDepth: params.depth,
         multiPv: params.multiPv,
         goCommand,

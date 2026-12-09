@@ -96,6 +96,7 @@ export const en = {
   'import.analyzePosition': 'Analyze Position',
   'import.pgnPlaceholder': 'Paste single or multi-game PGN or FEN here...',
   'import.loadPgnFen': 'Load PGN / FEN',
+  'import.clear': 'Clear',
   'import.enterUsername': 'Enter {platform} username',
   'import.searchHint': 'Search a username to load their recent games.',
   'import.foundGames': 'Found {count} games in PGN — select one to analyze:',

@@ -8,7 +8,8 @@ export interface PvLine {
   seldepth?: number;
   scoreType: 'cp' | 'mate';
   score: number; // White-normalized centipawns or mate-in-N
-  winPct: number; // White Win% [0..100]
+  winPct: number; // White Expected Points / Win% [0..100]
+  wdl?: { win: number; draw: number; loss: number }; // White-normalized per-mille
   nodes: number;
   nps: number;
   uciMoves: string[];

@@ -98,6 +98,7 @@ export const vi: TranslationDict = {
   'import.analyzePosition': 'Phân Tích Thế Cờ',
   'import.pgnPlaceholder': 'Dán PGN (1 hoặc nhiều ván) hoặc FEN vào đây...',
   'import.loadPgnFen': 'Tải PGN / FEN',
+  'import.clear': 'Xóa',
   'import.enterUsername': 'Nhập tên tài khoản {platform}',
   'import.searchHint': 'Nhập tên người chơi để tải các ván gần đây.',
   'import.foundGames': 'Tìm thấy {count} ván trong PGN — chọn 1 ván để phân tích:',

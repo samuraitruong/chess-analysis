@@ -528,4 +528,36 @@ describe('EngineClient', () => {
 
     client.dispose();
   });
+
+  it('enables UCI_ShowWDL, sends move history when provided, and deduplicates MultiPV first moves by depth', async () => {
+    const worker = new MockStockfishWorker();
+    worker.autoRespondGo = false;
+    const client = new EngineClient(() => ({ worker, mode: 'single-thread' }));
+    await client.init();
+
+    expect(worker.sent).toContain('setoption name UCI_ShowWDL value true');
+
+    const searchPromise = client.analyzePosition({
+      fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+      startFen: START_FEN,
+      moves: ['e2e4'],
+      depth: 12,
+      multiPv: 3,
+    });
+    await worker.waitForCommand((c) => c.startsWith('go '));
+    expect(worker.sent).toContain(`position fen ${START_FEN} moves e2e4`);
+
+    // Simulate mid-iteration MultiPV reordering where e7e5 appears at depth 11 (multipv 2) and depth 12 (multipv 1)
+    worker.emit('info depth 11 multipv 2 score cp -20 nodes 500 nps 1000 pv e7e5 g1f3');
+    worker.emit('info depth 12 multipv 1 score cp -30 nodes 900 nps 1000 pv e7e5 g1f3');
+    worker.emit('info depth 11 multipv 3 score cp -10 nodes 500 nps 1000 pv c7c5 g1f3');
+    worker.emit('bestmove e7e5');
+
+    const res = await searchPromise;
+    expect(res.lines.map((l) => l.uciMoves[0])).toEqual(['e7e5', 'c7c5']);
+    expect(res.lines[0].depth).toBe(12);
+    expect(res.lines[0].score).toBe(30);
+
+    client.dispose();
+  });
 });

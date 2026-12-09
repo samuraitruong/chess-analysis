@@ -1,5 +1,5 @@
-import { FileUp, FolderPlus, Globe, Loader2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { FileUp, FolderPlus, Globe, Loader2, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
   createTreeFromPgn,
   parseFenStrict,
@@ -58,6 +58,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
 
   const [tab, setTab] = useState<Tab>('pgn');
   const [textInput, setTextInput] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [pgnGames, setPgnGames] = useState<ParsedPgnGameSummary[]>([]);
   const [selectedCollectionId, setSelectedCollectionId] = useState('');
   const [newCollectionName, setNewCollectionName] = useState('');
@@ -81,6 +82,13 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const handleClearText = () => {
+    setTextInput('');
+    setPgnGames([]);
+    setError(null);
+    textareaRef.current?.focus();
+  };
 
   const handleLoadText = () => {
     setError(null);
@@ -321,13 +329,14 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
             tab === 'pgn' && (
               <>
                 <textarea
+                  ref={textareaRef}
                   rows={7}
                   value={textInput}
                   onChange={(e) => setTextInput(e.target.value)}
                   placeholder={t('import.pgnPlaceholder')}
                   className="w-full rounded-lg bg-[#0F1115] border border-slate-700 p-3 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer inline-flex items-center gap-1.5">
                     <FileUp className="w-3.5 h-3.5" />
                     Upload .pgn file
@@ -355,13 +364,24 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                       }}
                     />
                   </label>
-                  <button
-                    type="button"
-                    onClick={handleLoadText}
-                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
-                  >
-                    {t('import.loadPgnFen')}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleClearText}
+                      disabled={textInput.length === 0}
+                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs text-slate-200 inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {t('import.clear')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadText}
+                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                    >
+                      {t('import.loadPgnFen')}
+                    </button>
+                  </div>
                 </div>
               </>
             )

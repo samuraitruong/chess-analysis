@@ -19,6 +19,8 @@ import { computeWinPctLoss, formatEvalDisplay, getMoverWinPct } from './winProba
 export interface ReviewAnalyzer {
   analyzePosition: (params: {
     fen: string;
+    startFen?: string;
+    moves?: string[];
     depth: number;
     multiPv: number;
     maxTimeMs?: number;
@@ -50,9 +52,18 @@ function buildMoveReview(params: {
   actualNextNodes: MoveNode[];
   evalBefore: EngineEvaluation;
   evalAfter: EngineEvaluation;
+  prevOpponentWinPctLoss?: number;
   opening: { eco: string; name: string; lastBookPly: number } | null;
 }): MoveReview {
-  const { prevNode, node, actualNextNodes, evalBefore, evalAfter, opening } = params;
+  const {
+    prevNode,
+    node,
+    actualNextNodes,
+    evalBefore,
+    evalAfter,
+    prevOpponentWinPctLoss,
+    opening,
+  } = params;
 
   const bestLineBefore = evalBefore.lines[0];
   const secondLineBefore = evalBefore.lines[1] ?? null;
@@ -78,10 +89,44 @@ function buildMoveReview(params: {
     }
   }
   const bestUci = evalBefore.bestMoveUci ?? bestLineBefore?.uciMoves[0] ?? null;
+  const phase = detectGamePhase(node.fen, node.ply, isBook);
+  const bestMotifs =
+    !isBook && bestUci ? detectMoveMotifs(prevNode.fen, bestUci, node.ply, phase) : undefined;
+  const bestLineTacticalWin =
+    !isBook && bestLineBefore
+      ? detectLineTacticalWin(prevNode.fen, bestLineBefore.uciMoves, node.turn, 6)
+      : false;
+  const bestReplyUci = afterLine?.uciMoves[0] ?? null;
+  const oppTurn = node.turn === 'w' ? 'b' : 'w';
+  const replyLineTacticalWin =
+    !isBook && afterLine
+      ? detectLineTacticalWin(node.fen, afterLine.uciMoves, oppTurn, 6)
+      : false;
+  const hangingPiece = !isBook
+    ? detectHangingPieceAfterMove(node.fen, node.turn, prevNode.fen, node.uci, bestReplyUci)
+    : null;
+  const missedTacticalOpportunity = Boolean(
+    bestLineTacticalWin ||
+      bestMotifs?.isCheckmate ||
+      bestMotifs?.isFork ||
+      bestMotifs?.isPromotion ||
+      (bestMotifs?.winsMaterial && bestLineBefore && bestLineBefore.uciMoves.length < 2)
+  );
+  const gaveTacticalOpportunity = Boolean(hangingPiece || replyLineTacticalWin);
   const topMovesUci = evalBefore.lines
     .slice(0, 3)
     .map((line) => line.uciMoves[0])
     .filter((u): u is string => Boolean(u));
+  const playedLineBefore = evalBefore.lines.find((line) => line.uciMoves[0] === node.uci);
+  const rawLoss = computeWinPctLoss(bestWinPctWhiteBefore, winPctWhiteAfter, node.turn);
+  const hasEquivalentOutcome =
+    bestLineBefore?.scoreType === 'cp' &&
+    afterScoreType === 'cp' &&
+    (afterScore === bestLineBefore.score ||
+      (playedLineBefore?.scoreType === 'cp' &&
+        playedLineBefore.depth >= bestLineBefore.depth &&
+        playedLineBefore.score === bestLineBefore.score &&
+        rawLoss <= 5));
 
   const classification = classifyMove({
     isBook,
@@ -94,11 +139,17 @@ function buildMoveReview(params: {
     winPctWhiteAfter,
     bestScoreTypeBefore,
     afterScoreType,
+    bestScoreBefore,
+    afterScore,
+    hasEquivalentOutcome,
+    prevOpponentWinPctLoss,
+    missedTacticalOpportunity,
+    gaveTacticalOpportunity,
     isPieceSacrifice,
     legalMoveCount,
   });
 
-  const winPctLoss = computeWinPctLoss(bestWinPctWhiteBefore, winPctWhiteAfter, node.turn);
+  const winPctLoss = hasEquivalentOutcome ? 0 : rawLoss;
   const cpBeforeWhite = toWhiteEffectiveCp(
     bestScoreTypeBefore,
     bestScoreBefore,
@@ -107,13 +158,11 @@ function buildMoveReview(params: {
   const cpAfterWhite = toWhiteEffectiveCp(afterScoreType, afterScore, winPctWhiteAfter);
   const signedBefore = node.turn === 'w' ? cpBeforeWhite : -cpBeforeWhite;
   const signedAfter = node.turn === 'w' ? cpAfterWhite : -cpAfterWhite;
-  const cpLoss = Math.max(0, signedBefore - signedAfter);
+  const cpLoss = hasEquivalentOutcome ? 0 : Math.max(0, signedBefore - signedAfter);
 
   const bestSan = bestLineBefore?.sanMoves[0] ?? null;
-  const bestReplyUci = afterLine?.uciMoves[0] ?? null;
   const bestReplySan = afterLine?.sanMoves[0] ?? null;
   const evalAfterDisplay = formatEvalDisplay(afterScoreType, afterScore);
-  const phase = detectGamePhase(node.fen, node.ply, isBook);
 
   const bestMoverWin = getMoverWinPct(bestWinPctWhiteBefore, node.turn);
   const afterMoverWin = getMoverWinPct(winPctWhiteAfter, node.turn);
@@ -125,22 +174,10 @@ function buildMoveReview(params: {
   const playedMotifs = isBook
     ? undefined
     : detectMoveMotifs(prevNode.fen, node.uci, node.ply, phase);
-  const bestMotifs =
-    !isBook && bestUci ? detectMoveMotifs(prevNode.fen, bestUci, node.ply, phase) : undefined;
-  const oppTurn = node.turn === 'w' ? 'b' : 'w';
   const replyMotifs =
     !isBook && bestReplyUci
       ? detectMoveMotifs(node.fen, bestReplyUci, node.ply + 1, phase)
       : undefined;
-  const bestLineTacticalWin =
-    !isBook && bestLineBefore
-      ? detectLineTacticalWin(prevNode.fen, bestLineBefore.uciMoves, node.turn, 3)
-      : false;
-  const replyLineTacticalWin =
-    !isBook && afterLine
-      ? detectLineTacticalWin(node.fen, afterLine.uciMoves, oppTurn, 3)
-      : false;
-  const hangingPiece = !isBook ? detectHangingPieceAfterMove(node.fen, node.turn) : null;
   const weakenedKingShield = !isBook
     ? detectWeakenedKingShield(prevNode.fen, node.uci, node.turn, phase)
     : false;
@@ -239,6 +276,12 @@ export async function runGameReview(params: {
   const total = nodes.length;
   const opening = detectGameOpening(nodes);
 
+  const positionCounts = new Map<string, number>();
+  for (const node of nodes) {
+    const posKey = node.fen.split(' ').slice(0, 4).join(' ');
+    positionCounts.set(posKey, (positionCounts.get(posKey) ?? 0) + 1);
+  }
+
   const pool = analyzers && analyzers.length > 0 ? analyzers : [analyzer];
   const workerCount = Math.min(pool.length, Math.max(1, total));
   const evals: EngineEvaluation[] = new Array(total);
@@ -255,20 +298,27 @@ export async function runGameReview(params: {
       nextIndex += 1;
 
       const node = nodes[i];
+      const posKey = node.fen.split(' ').slice(0, 4).join(' ');
+      const isRepeatedPos = (positionCounts.get(posKey) ?? 0) > 1;
       const isBookPly = opening !== null && node.ply < opening.lastBookPly;
       const effectiveDepth = isBookPly ? Math.min(depth, 10) : depth;
       const maxTimeMs = isBookPly ? 500 : 2000;
 
-      let ev = cache ? await cache.get(node.fen, effectiveDepth, REVIEW_MULTI_PV) : null;
+      let ev =
+        !isRepeatedPos && cache
+          ? await cache.get(node.fen, effectiveDepth, REVIEW_MULTI_PV)
+          : null;
       if (!ev) {
+        const moves = i > 0 ? nodes.slice(1, i + 1).map((n) => n.uci) : undefined;
         ev = await workerAnalyzer.analyzePosition({
           fen: node.fen,
+          ...(moves ? { startFen: nodes[0].fen, moves } : {}),
           depth: effectiveDepth,
           multiPv: REVIEW_MULTI_PV,
           maxTimeMs,
           signal,
         });
-        if (cache) {
+        if (!isRepeatedPos && cache) {
           await cache.set(ev);
         }
       }
@@ -285,13 +335,19 @@ export async function runGameReview(params: {
   const reviews: MoveReview[] = [];
 
   for (let i = 1; i < nodes.length; i++) {
+    const prevMoveReview = reviews[reviews.length - 1];
+    const node = nodes[i];
     reviews.push(
       buildMoveReview({
         prevNode: nodes[i - 1],
-        node: nodes[i],
+        node,
         actualNextNodes: nodes.slice(i + 1, i + 7),
         evalBefore: evals[i - 1],
         evalAfter: evals[i],
+        prevOpponentWinPctLoss:
+          prevMoveReview && prevMoveReview.turn !== node.turn
+            ? prevMoveReview.winPctLoss
+            : undefined,
         opening,
       })
     );

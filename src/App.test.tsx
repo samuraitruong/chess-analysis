@@ -70,6 +70,21 @@ describe('App workspace integration', () => {
     expect(screen.getByText(/Invalid PGN/i)).toBeInTheDocument();
 
     const textarea = screen.getByPlaceholderText('Paste single or multi-game PGN or FEN here...');
+    const clearBtn = screen.getByRole('button', { name: /^Clear$/i });
+    expect(clearBtn).toBeDisabled();
+
+    fireEvent.change(textarea, {
+      target: { value: 'not a chess game' },
+    });
+    expect(clearBtn).not.toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Load PGN \/ FEN/i }));
+    expect(screen.getByText(/Invalid PGN/i)).toBeInTheDocument();
+
+    fireEvent.click(clearBtn);
+    expect(textarea).toHaveValue('');
+    expect(clearBtn).toBeDisabled();
+    expect(screen.queryByText(/Invalid PGN/i)).not.toBeInTheDocument();
+
     fireEvent.change(textarea, {
       target: { value: '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1' },
     });

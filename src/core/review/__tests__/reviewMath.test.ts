@@ -98,6 +98,7 @@ describe('reviewMath', () => {
         winPctWhiteAfter: 54,
         bestScoreTypeBefore: 'cp',
         afterScoreType: 'cp',
+        missedTacticalOpportunity: true,
         isPieceSacrifice: false,
       })
     ).toBe('miss');
@@ -132,51 +133,71 @@ describe('reviewMath', () => {
     };
 
     expect(classifyMove({ ...base, playedUci: 'e2e4', winPctWhiteAfter: 60 })).toBe('best');
-    expect(classifyMove({ ...base, winPctWhiteAfter: 59.7 })).toBe('best'); // delta 0.3
-    expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'a2a3'], winPctWhiteAfter: 59 })).toBe('excellent'); // delta 1.0 in top 3
+    expect(classifyMove({ ...base, winPctWhiteAfter: 59.5 })).toBe('best'); // delta 0.5
+    expect(
+      classifyMove({
+        ...base,
+        winPctWhiteAfter: 59.8,
+        hasEquivalentOutcome: true,
+      })
+    ).toBe('best');
+    expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'a2a3'], winPctWhiteAfter: 59 })).toBe('excellent'); // delta 1.0 (< 2) in top 3
     expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'a2a3'], winPctWhiteAfter: 57.5 })).toBe('good'); // delta 2.5 in top 3
-    expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'd2d4', 'c2c4'], winPctWhiteAfter: 57.5 })).toBe('inaccuracy'); // delta 2.5 outside top 3
-    expect(classifyMove({ ...base, winPctWhiteAfter: 53 })).toBe('inaccuracy'); // delta 7 (< 8)
-    expect(classifyMove({ ...base, winPctWhiteAfter: 52 })).toBe('mistake'); // delta 8 (>= 8)
-    expect(classifyMove({ ...base, winPctWhiteAfter: 42.1 })).toBe('mistake'); // delta 17.9 (< 18)
-    expect(classifyMove({ ...base, winPctWhiteAfter: 42 })).toBe('blunder'); // delta 18 (>= 18)
+    expect(classifyMove({ ...base, topMovesUci: ['e2e4', 'd2d4', 'c2c4'], winPctWhiteAfter: 56.5 })).toBe('inaccuracy'); // delta 3.5 outside top 3
+    expect(classifyMove({ ...base, winPctWhiteAfter: 53 })).toBe('inaccuracy'); // delta 7 (< 10)
+    expect(classifyMove({ ...base, winPctWhiteAfter: 50 })).toBe('mistake'); // delta 10 (>= 10)
+    expect(classifyMove({ ...base, winPctWhiteAfter: 40.1 })).toBe('mistake'); // delta 19.9 (< 20)
+    expect(classifyMove({ ...base, winPctWhiteAfter: 40 })).toBe('blunder'); // delta 20 (>= 20)
     expect(classifyMove({ ...base, winPctWhiteAfter: 40, legalMoveCount: 1 })).toBe('best'); // forced single move
 
-    // Mate missed into balanced position
+    // Mate missed into balanced position -> miss
     expect(
       classifyMove({
         ...base,
         bestWinPctWhiteBefore: 99,
         winPctWhiteAfter: 50,
         bestScoreTypeBefore: 'mate',
+        bestScoreBefore: 2,
       })
     ).toBe('miss');
 
-    // Breaking a forced mate even into a lost position is classified as miss (missed mate chance)
+    // Breaking a forced mate into a lost position or getting mated is a blunder
     expect(
       classifyMove({
         ...base,
         bestWinPctWhiteBefore: 99,
         winPctWhiteAfter: 15,
         bestScoreTypeBefore: 'mate',
+        bestScoreBefore: 2,
         afterScoreType: 'cp',
       })
-    ).toBe('miss');
+    ).toBe('blunder');
     expect(
       classifyMove({
         ...base,
         bestWinPctWhiteBefore: 99,
         winPctWhiteAfter: 1,
         bestScoreTypeBefore: 'mate',
+        bestScoreBefore: 2,
         afterScoreType: 'mate',
       })
-    ).toBe('miss');
+    ).toBe('blunder');
 
-    // Dropping from crushing (+8 -> ~95%) to still-winning (+2 -> ~69%) is a miss, not a blunder
+    // A large evaluation drop without a concrete missed tactic or unique-move gap remains a blunder
     expect(
       classifyMove({
         ...base,
         bestWinPctWhiteBefore: 95,
+        secondBestWinPctWhiteBefore: 92,
+        winPctWhiteAfter: 69,
+      })
+    ).toBe('blunder');
+    // Missing a unique winning shot (secondGap >= 15) while staying winning is a miss
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 95,
+        secondBestWinPctWhiteBefore: 58,
         winPctWhiteAfter: 69,
       })
     ).toBe('miss');
@@ -187,6 +208,65 @@ describe('reviewMath', () => {
         ...base,
         bestWinPctWhiteBefore: 88,
         winPctWhiteAfter: 30,
+      })
+    ).toBe('blunder');
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 60,
+        winPctWhiteAfter: 54,
+        missedTacticalOpportunity: true,
+      })
+    ).toBe('inaccuracy');
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 60,
+        winPctWhiteAfter: 48,
+        missedTacticalOpportunity: true,
+      })
+    ).toBe('miss');
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 88,
+        winPctWhiteAfter: 30,
+        missedTacticalOpportunity: true,
+        gaveTacticalOpportunity: true,
+      })
+    ).toBe('blunder'); // Self-destruction into losing position outranks a missed chance
+
+    // Already-lost position naturally compresses EP loss
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 14,
+        winPctWhiteAfter: 8,
+      })
+    ).toBe('inaccuracy'); // delta 6
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 20,
+        winPctWhiteAfter: 19.6,
+      })
+    ).toBe('best'); // delta 0.4
+
+    // Tactical refutation escalates a 15-19% drop only when position actually falls below 38%
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 60,
+        winPctWhiteAfter: 44,
+        gaveTacticalOpportunity: true,
+      })
+    ).toBe('mistake');
+    expect(
+      classifyMove({
+        ...base,
+        bestWinPctWhiteBefore: 52,
+        winPctWhiteAfter: 36,
+        gaveTacticalOpportunity: true,
       })
     ).toBe('blunder');
 
@@ -358,6 +438,21 @@ describe('reviewMath', () => {
   });
 
   it('generates readable coach feedback referencing best move on mistakes', () => {
+    const closeTacticalFeedback = generateCoachFeedback({
+      classification: 'inaccuracy',
+      san: 'Bf4',
+      bestSan: 'Nc3',
+      bestReplySan: null,
+      evalAfterDisplay: '0.0',
+      openingName: null,
+      bestScoreTypeBefore: 'cp',
+      bestScoreBefore: 20,
+      bestLineTacticalWin: true,
+    });
+    expect(closeTacticalFeedback).toContain('inaccuracy');
+    expect(closeTacticalFeedback).toContain('Nc3');
+    expect(closeTacticalFeedback).not.toContain('misses a tactical win');
+
     const text = generateCoachFeedback({
       classification: 'blunder',
       san: 'Qh5',

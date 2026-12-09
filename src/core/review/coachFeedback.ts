@@ -204,19 +204,59 @@ export function detectMoveMotifs(
 }
 
 /**
+ * Compute Static Exchange Evaluation (SEE) on `square` for the side to move in `chess`:
+ * returns the net material gain (>= 0) achievable by initiating captures on `square`.
+ */
+export function computeSquareSee(chess: Chess, square: string, depth = 0): number {
+  if (depth >= 8) return 0;
+  const captures = chess
+    .moves({ verbose: true })
+    .filter((m) => m.to === square && m.captured);
+  if (captures.length === 0) return 0;
+
+  captures.sort((a, b) => {
+    const wa = a.piece === 'k' ? 100 : (PIECE_WORTH[a.piece] ?? 0);
+    const wb = b.piece === 'k' ? 100 : (PIECE_WORTH[b.piece] ?? 0);
+    if (wa !== wb) return wa - wb;
+    const pa = a.promotion ? (PIECE_WORTH[a.promotion] ?? 0) : 0;
+    const pb = b.promotion ? (PIECE_WORTH[b.promotion] ?? 0) : 0;
+    return pb - pa;
+  });
+
+  const bestCapture = captures[0];
+  if (!bestCapture.captured) return 0;
+  const capturedWorth = PIECE_WORTH[bestCapture.captured] ?? 0;
+  const promoGain = bestCapture.promotion ? (PIECE_WORTH[bestCapture.promotion] ?? 0) - 1 : 0;
+
+  const next = new Chess(chess.fen());
+  const played = next.move({
+    from: bestCapture.from,
+    to: bestCapture.to,
+    promotion: bestCapture.promotion,
+  });
+  if (!played) return 0;
+
+  const opponentSee = computeSquareSee(next, square, depth + 1);
+  return Math.max(0, capturedWorth + promoGain - opponentSee);
+}
+
+/**
  * Simulate up to `maxPlies` of a Stockfish PV from `fenBefore` to detect whether the line
- * wins material (`>= 2` pawns) or forces checkmate even when the first move is quiet.
+ * wins material (`>= 2` pawns after SEE settling) or forces checkmate.
  */
 export function detectLineTacticalWin(
   fenBefore: string,
   pvUciMoves: string[],
   moverTurn: 'w' | 'b',
-  maxPlies = 3
+  maxPlies = 6
 ): boolean {
   if (pvUciMoves.length === 0) return false;
   try {
     const chess = new Chess(fenBefore);
     let netForMover = 0;
+    let lastTo: string | null = null;
+    let lastMoverSide: 'w' | 'b' | null = null;
+
     for (const uci of pvUciMoves.slice(0, maxPlies)) {
       if (uci.length < 4) break;
       const side = chess.turn();
@@ -226,22 +266,35 @@ export function detectLineTacticalWin(
         promotion: uci.length > 4 ? uci[4] : undefined,
       });
       if (!m) break;
+      lastTo = m.to;
+      lastMoverSide = side;
       if (chess.isCheckmate() && side === moverTurn) return true;
       const gain =
         (m.captured ? PIECE_WORTH[m.captured] ?? 0 : 0) +
         (m.promotion ? (PIECE_WORTH[m.promotion] ?? 0) - 1 : 0);
       netForMover += side === moverTurn ? gain : -gain;
     }
-    return netForMover >= 2;
+
+    let settledNet = netForMover;
+    if (lastMoverSide === moverTurn && lastTo) {
+      settledNet -= computeSquareSee(chess, lastTo);
+    }
+    return settledNet >= 2;
   } catch {
     return false;
   }
 }
 
-/** Detect if `moverTurn` left a non-pawn piece undefended and attacked after their move. */
+/**
+ * Detect if `moverTurn` left a non-pawn piece hanging after their move, using SEE and
+ * accounting for material captured by `playedUci` on the destination square.
+ */
 export function detectHangingPieceAfterMove(
   fenAfter: string,
-  moverTurn: 'w' | 'b'
+  moverTurn: 'w' | 'b',
+  fenBefore?: string,
+  playedUci?: string,
+  bestReplyUci?: string | null
 ): HangingPieceInfo | null {
   try {
     const chess = new Chess(fenAfter);
@@ -249,27 +302,72 @@ export function detectHangingPieceAfterMove(
     const oppCaptures = chess.moves({ verbose: true }).filter((m) => m.captured);
     if (oppCaptures.length === 0) return null;
 
-    let worst: { value: number; pieceName: string; square: string } | null = null;
-    for (const cap of oppCaptures) {
-      if (!cap.captured || cap.captured === 'p' || cap.captured === 'k') continue;
-      const targetWorth = PIECE_WORTH[cap.captured] ?? 0;
-      const attackerWorth = cap.piece === 'k' ? 10 : PIECE_WORTH[cap.piece] ?? 0;
-
-      const afterCap = new Chess(fenAfter);
-      const played = afterCap.move({ from: cap.from, to: cap.to, promotion: cap.promotion });
-      if (!played) continue;
-      const recaptures = afterCap.moves({ verbose: true }).filter((m) => m.to === cap.to && m.captured);
-
-      const isHanging = recaptures.length === 0 || attackerWorth + 1 < targetWorth;
-      if (isHanging && (!worst || targetWorth > worst.value)) {
-        worst = {
-          value: targetWorth,
-          pieceName: PIECE_LABELS[cap.captured] ?? 'piece',
-          square: cap.to,
-        };
+    let playedTo: string | null = null;
+    let initialCapturedWorth = 0;
+    if (fenBefore && playedUci && playedUci.length >= 4) {
+      try {
+        const beforeChess = new Chess(fenBefore);
+        const moved = beforeChess.move({
+          from: playedUci.slice(0, 2),
+          to: playedUci.slice(2, 4),
+          promotion: playedUci.length > 4 ? playedUci[4] : undefined,
+        });
+        if (moved) {
+          playedTo = moved.to;
+          initialCapturedWorth = moved.captured ? (PIECE_WORTH[moved.captured] ?? 0) : 0;
+        }
+      } catch {
+        // Ignore invalid optional context and fall back to static check on fenAfter
       }
     }
-    return worst ? { pieceName: worst.pieceName, square: worst.square } : null;
+
+    const targets = new Map<string, string>();
+    for (const cap of oppCaptures) {
+      if (!cap.captured || cap.captured === 'p' || cap.captured === 'k') continue;
+      if (!targets.has(cap.to)) {
+        targets.set(cap.to, cap.captured);
+      }
+    }
+    if (targets.size === 0) return null;
+
+    const replyTo = bestReplyUci && bestReplyUci.length >= 4 ? bestReplyUci.slice(2, 4) : null;
+    let bestCandidate: {
+      effectiveLoss: number;
+      targetWorth: number;
+      matchesReply: boolean;
+      pieceName: string;
+      square: string;
+    } | null = null;
+
+    for (const [sq, capturedType] of targets) {
+      const targetWorth = PIECE_WORTH[capturedType] ?? 0;
+      const seeLoss = computeSquareSee(chess, sq);
+      const effectiveLoss = sq === playedTo ? seeLoss - initialCapturedWorth : seeLoss;
+      if (effectiveLoss < 2) continue;
+
+      const matchesReply = replyTo === sq;
+      const candidate = {
+        effectiveLoss,
+        targetWorth,
+        matchesReply,
+        pieceName: PIECE_LABELS[capturedType] ?? 'piece',
+        square: sq,
+      };
+      if (
+        !bestCandidate ||
+        (candidate.matchesReply && !bestCandidate.matchesReply) ||
+        (candidate.matchesReply === bestCandidate.matchesReply &&
+          (candidate.effectiveLoss > bestCandidate.effectiveLoss ||
+            (candidate.effectiveLoss === bestCandidate.effectiveLoss &&
+              candidate.targetWorth > bestCandidate.targetWorth)))
+      ) {
+        bestCandidate = candidate;
+      }
+    }
+
+    return bestCandidate
+      ? { pieceName: bestCandidate.pieceName, square: bestCandidate.square }
+      : null;
   } catch {
     return null;
   }
@@ -580,12 +678,9 @@ export function generateCoachFeedback(input: CoachInput): string {
         }`.trim();
       }
       if (bestMotifs?.isTacticalWin || bestLineTacticalWin) {
-        return `${san} is an inaccuracy (${evalAfterDisplay}) that passes up ${describeMissedChance(
-          bestSan,
-          bestMotifs,
-          bestLineTacticalWin,
-          bestLineSan
-        )}.`;
+        return `${san} is an inaccuracy (${evalAfterDisplay}); ${
+          bestSan ?? 'a more accurate move'
+        } was a little more precise.`;
       }
       return pickVariant(
         [

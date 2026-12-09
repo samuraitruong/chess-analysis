@@ -13,6 +13,12 @@ export interface ClassifyMoveInput {
   winPctWhiteAfter: number;
   bestScoreTypeBefore: 'cp' | 'mate';
   afterScoreType: 'cp' | 'mate';
+  bestScoreBefore?: number;
+  afterScore?: number;
+  hasEquivalentOutcome?: boolean;
+  prevOpponentWinPctLoss?: number;
+  missedTacticalOpportunity?: boolean;
+  gaveTacticalOpportunity?: boolean;
   isPieceSacrifice: boolean;
   legalMoveCount?: number;
 }
@@ -80,7 +86,7 @@ export function detectPieceSacrifice(fenBefore: string, uciMove: string, turn: '
   }
 }
 
-/** Classify a played move using win-probability delta, strict sacrifice status, and alternative gaps. */
+/** Classify a played move using human-calibrated Expected Points loss, tactical signals, and outcome transitions. */
 export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   if (input.isBook) return 'book';
 
@@ -91,14 +97,41 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
   );
   const bestMoverWin = getMoverWinPct(input.bestWinPctWhiteBefore, input.turn);
   const afterMoverWin = getMoverWinPct(input.winPctWhiteAfter, input.turn);
+  const secondGap =
+    input.secondBestWinPctWhiteBefore !== null
+      ? computeWinPctLoss(
+          input.bestWinPctWhiteBefore,
+          input.secondBestWinPctWhiteBefore,
+          input.turn
+        )
+      : null;
   const isBestMove = input.bestUci !== null && input.playedUci === input.bestUci;
   const isInTop3 = input.topMovesUci
     ? input.topMovesUci.slice(0, 3).includes(input.playedUci)
     : true;
 
+  const bestMoverMateIn =
+    input.bestScoreTypeBefore === 'mate'
+      ? input.bestScoreBefore !== undefined
+        ? input.turn === 'w'
+          ? input.bestScoreBefore
+          : -input.bestScoreBefore
+        : bestMoverWin >= 90
+          ? 1
+          : bestMoverWin <= 10
+            ? -1
+            : 0
+      : 0;
+  const moverDeliveredMate = input.afterScoreType === 'mate' && afterMoverWin >= 99;
+  const hadForcedMate = input.bestScoreTypeBefore === 'mate' && bestMoverWin >= 90;
+  const stillHasForcedMate = input.afterScoreType === 'mate' && afterMoverWin >= 90;
+  const hadOppForcedMate = input.bestScoreTypeBefore === 'mate' && bestMoverWin <= 10;
+  const walkedIntoForcedMate =
+    input.afterScoreType === 'mate' && afterMoverWin <= 10 && !hadOppForcedMate;
+
   if (
     input.isPieceSacrifice &&
-    (isBestMove || delta <= 0.3) &&
+    (isBestMove || delta <= 0.5) &&
     bestMoverWin < 82 &&
     bestMoverWin >= 35 &&
     afterMoverWin >= 50
@@ -106,43 +139,59 @@ export function classifyMove(input: ClassifyMoveInput): MoveClassification {
     return 'brilliant';
   }
 
-  const isForced = input.legalMoveCount !== undefined && input.legalMoveCount <= 2;
   if (input.legalMoveCount === 1) return 'best';
 
+  const isForced = input.legalMoveCount !== undefined && input.legalMoveCount <= 2;
   if (
     isBestMove &&
     !isForced &&
-    input.secondBestWinPctWhiteBefore !== null &&
+    secondGap !== null &&
+    secondGap >= 20 &&
     bestMoverWin >= 35 &&
     bestMoverWin < 86 &&
     afterMoverWin >= 45
   ) {
-    const secondGap = computeWinPctLoss(
-      input.bestWinPctWhiteBefore,
-      input.secondBestWinPctWhiteBefore,
-      input.turn
-    );
-    if (secondGap >= 20) {
-      return 'great';
+    return 'great';
+  }
+
+  if (isBestMove || input.hasEquivalentOutcome || moverDeliveredMate || delta <= 0.5) {
+    return 'best';
+  }
+
+  if (walkedIntoForcedMate && bestMoverWin >= 15) {
+    return 'blunder';
+  }
+
+  if (
+    (bestMoverWin >= 45 && afterMoverWin < 30 && delta >= 18) ||
+    (bestMoverWin >= 70 && afterMoverWin < 35 && delta >= 18)
+  ) {
+    return 'blunder';
+  }
+
+  if (hadForcedMate && !stillHasForcedMate) {
+    if (afterMoverWin < 40) return 'blunder';
+    const isShortMate = bestMoverMateIn > 0 && bestMoverMateIn <= 3;
+    if (afterMoverWin < 85 || delta >= 10 || (isShortMate && afterMoverWin < 92)) {
+      return 'miss';
     }
   }
 
-  if (isBestMove || delta <= 0.3) return 'best';
-
-  const hadForcedMate = input.bestScoreTypeBefore === 'mate' && bestMoverWin >= 90;
-  const brokeForcedMate =
-    hadForcedMate && (input.afterScoreType !== 'mate' || afterMoverWin < 50);
-  if (brokeForcedMate) {
-    return 'miss';
-  }
-  if (bestMoverWin >= 72 && afterMoverWin >= 42 && delta >= 8) {
-    return 'miss';
+  if (delta >= 10 && afterMoverWin >= 40) {
+    if (
+      (input.missedTacticalOpportunity && bestMoverWin >= 58) ||
+      ((input.prevOpponentWinPctLoss ?? 0) >= 15 && bestMoverWin >= 65) ||
+      (secondGap !== null && secondGap >= 15 && bestMoverWin >= 65)
+    ) {
+      return 'miss';
+    }
   }
 
-  if (delta >= 18) return 'blunder';
-  if (delta >= 8) return 'mistake';
-  if (delta >= 3) return 'inaccuracy';
-  if (!isInTop3 && delta > 2) return 'inaccuracy';
-  if (delta > 1.2 || (!isInTop3 && delta > 0.8)) return 'good';
+  if (delta >= 20) return 'blunder';
+  if (delta >= 15 && bestMoverWin >= 45 && afterMoverWin < 28) return 'blunder';
+  if (delta >= 15 && input.gaveTacticalOpportunity && afterMoverWin < 38) return 'blunder';
+  if (delta >= 10) return 'mistake';
+  if (delta >= 5 || (!isInTop3 && delta >= 3.5)) return 'inaccuracy';
+  if (delta >= 2 || (!isInTop3 && delta >= 1.5)) return 'good';
   return 'excellent';
 }

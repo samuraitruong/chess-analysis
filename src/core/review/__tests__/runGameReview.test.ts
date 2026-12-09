@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTreeFromPgn } from '../../chess/pgnImport';
-import { createTreeFromFen } from '../../chess/variationTree';
+import { appendOrFocusMove, createTreeFromFen } from '../../chess/variationTree';
 import type { EngineEvaluation } from '../../engine/types';
 import { runGameReview } from '../runGameReview';
 
@@ -178,6 +178,245 @@ describe('runGameReview', () => {
     expect(mateMove.san).toBe('Qxf7#');
     expect(mateMove.cpLoss).toBe(0);
     expect(mateMove.evalAfterDisplay).toBe('#');
+  });
+
+  it('grades an alternative as best only when post-move outcome matches or stays within tolerance, not when refuted', async () => {
+    const tree = createTreeFromPgn('1. a3');
+    const rootFen = tree.nodes[tree.rootId].fen;
+    const makeBefore = (fen: string, depth: number) =>
+      makeEval(fen, depth, {
+        lines: [
+          {
+            multipv: 1,
+            depth,
+            scoreType: 'cp',
+            score: 100,
+            winPct: 60,
+            nodes: 1000,
+            nps: 50000,
+            uciMoves: ['e2e4'],
+            sanMoves: ['e4'],
+          },
+          {
+            multipv: 2,
+            depth,
+            scoreType: 'cp',
+            score: 100,
+            winPct: 60,
+            nodes: 1000,
+            nps: 50000,
+            uciMoves: ['a2a3'],
+            sanMoves: ['a3'],
+          },
+        ],
+      });
+
+    // 1. Resulting position confirms equal cp outcome even if winPct differs slightly
+    const matchedSummary = await runGameReview({
+      tree,
+      depth: 12,
+      analyzer: {
+        analyzePosition: vi.fn(async ({ fen, depth }) =>
+          fen === rootFen
+            ? makeBefore(fen, depth)
+            : makeEval(fen, depth, {
+                lines: [
+                  {
+                    multipv: 1,
+                    depth,
+                    scoreType: 'cp',
+                    score: 100,
+                    winPct: 58,
+                    nodes: 1000,
+                    nps: 50000,
+                    uciMoves: ['d7d5'],
+                    sanMoves: ['d5'],
+                  },
+                ],
+              })
+        ),
+      },
+    });
+    expect(matchedSummary.moves[0].classification).toBe('best');
+    expect(matchedSummary.moves[0].winPctLoss).toBe(0);
+    expect(matchedSummary.moves[0].cpLoss).toBe(0);
+    expect(matchedSummary.moves[0].accuracy).toBe(100);
+
+    // 2. If deeper post-move analysis refutes the move (-200 cp / 30%), do NOT override it to best
+    const refutedSummary = await runGameReview({
+      tree,
+      depth: 12,
+      analyzer: {
+        analyzePosition: vi.fn(async ({ fen, depth }) =>
+          fen === rootFen
+            ? makeBefore(fen, depth)
+            : makeEval(fen, depth, {
+                lines: [
+                  {
+                    multipv: 1,
+                    depth,
+                    scoreType: 'cp',
+                    score: -200,
+                    winPct: 30,
+                    nodes: 1000,
+                    nps: 50000,
+                    uciMoves: ['d7d5'],
+                    sanMoves: ['d5'],
+                  },
+                ],
+              })
+        ),
+      },
+    });
+    expect(refutedSummary.moves[0].classification).toBe('blunder');
+  });
+
+  it.each([55, 30])(
+    'does not label an evaluation-only win-chance drop as a miss (%s%% after the reply)',
+    async (replyWinPct) => {
+      const tree = createTreeFromPgn('1. a3 a6');
+      const rootFen = tree.nodes[tree.rootId].fen;
+      const whiteMoveId = tree.nodes[tree.rootId].childrenIds[0];
+      const blackReplyId = tree.nodes[whiteMoveId].childrenIds[0];
+      const afterWhiteMoveFen = tree.nodes[whiteMoveId].fen;
+      const afterBlackReplyFen = tree.nodes[blackReplyId].fen;
+      const makeLine = (
+        fen: string,
+        depth: number,
+        score: number,
+        winPct: number,
+        uci: string,
+        san: string
+      ): EngineEvaluation =>
+        makeEval(fen, depth, {
+          bestMoveUci: uci,
+          lines: [
+            {
+              multipv: 1,
+              depth,
+              scoreType: 'cp',
+              score,
+              winPct,
+              nodes: 1000,
+              nps: 50000,
+              uciMoves: [uci],
+              sanMoves: [san],
+            },
+          ],
+        });
+      const analyzePosition = vi.fn(async ({ fen, depth }: { fen: string; depth: number }) => {
+        if (fen === rootFen) return makeLine(fen, depth, 500, 88, 'e2e4', 'e4');
+        if (fen === afterWhiteMoveFen) return makeLine(fen, depth, -200, 30, 'a7a6', 'a6');
+        if (fen === afterBlackReplyFen) {
+          return makeLine(fen, depth, replyWinPct === 55 ? 20 : -200, replyWinPct, 'g1f3', 'Nf3');
+        }
+        return makeEval(fen, depth);
+      });
+
+      const summary = await runGameReview({
+        tree,
+        depth: 12,
+        analyzer: { analyzePosition },
+      });
+
+      expect(summary.moves[0].classification).toBe('blunder');
+    }
+  );
+
+  it.each([
+    { bestCp: 50, afterCp: 0, bestWinPct: 56, afterWinPct: 50, expected: 'inaccuracy' },
+    { bestCp: 100, afterCp: -200, bestWinPct: 60, afterWinPct: 48, expected: 'miss' },
+  ] as const)(
+    'uses the evaluation loss to classify a missed material-winning tactic as $expected',
+    async ({ bestCp, afterCp, bestWinPct, afterWinPct, expected }) => {
+      const fen = 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1';
+      const emptyTree = createTreeFromFen(fen);
+      const appended = appendOrFocusMove(emptyTree, emptyTree.rootId, {
+        from: 'e1',
+        to: 'f1',
+      });
+      if (!appended) throw new Error('Failed to create the test move');
+      const tree = appended.tree;
+      const rootFen = tree.nodes[tree.rootId].fen;
+      const analyzePosition = vi.fn(
+        async ({ fen: positionFen, depth }: { fen: string; depth: number }) => {
+          if (positionFen === rootFen) {
+            return makeEval(positionFen, depth, {
+              bestMoveUci: 'd5c7',
+              lines: [
+                {
+                  multipv: 1,
+                  depth,
+                  scoreType: 'cp',
+                  score: bestCp,
+                  winPct: bestWinPct,
+                  nodes: 1000,
+                  nps: 50000,
+                  uciMoves: ['d5c7', 'e8d8', 'c7a8'],
+                  sanMoves: ['Nc7+', 'Kd8', 'Nxa8'],
+                },
+              ],
+            });
+          }
+
+          return makeEval(positionFen, depth, {
+            lines: [
+              {
+                multipv: 1,
+                depth,
+                scoreType: 'cp',
+                score: afterCp,
+                winPct: afterWinPct,
+                nodes: 1000,
+                nps: 50000,
+                uciMoves: ['a8a1'],
+                sanMoves: ['Ra1'],
+              },
+            ],
+          });
+        }
+      );
+
+      const summary = await runGameReview({
+        tree,
+        depth: 12,
+        analyzer: { analyzePosition },
+      });
+
+      expect(summary.moves[0].classification).toBe(expected);
+    }
+  );
+
+  it('naturally compresses evaluation loss in an already-lost position without false blunder escalation', async () => {
+    const tree = createTreeFromPgn('1. a3');
+    const rootFen = tree.nodes[tree.rootId].fen;
+    const analyzePosition = vi.fn(async ({ fen, depth }: { fen: string; depth: number }) =>
+      makeEval(fen, depth, {
+        bestMoveUci: fen === rootFen ? 'e2e4' : 'd7d5',
+        lines: [
+          {
+            multipv: 1,
+            depth,
+            scoreType: 'cp',
+            score: fen === rootFen ? -360 : -450,
+            winPct: fen === rootFen ? 14 : 8,
+            nodes: 1000,
+            nps: 50000,
+            uciMoves: [fen === rootFen ? 'e2e4' : 'd7d5'],
+            sanMoves: [fen === rootFen ? 'e4' : 'd5'],
+          },
+        ],
+      })
+    );
+
+    const summary = await runGameReview({
+      tree,
+      depth: 12,
+      analyzer: { analyzePosition },
+    });
+
+    expect(summary.moves[0].classification).toBe('inaccuracy');
+    expect(summary.moves[0].cpLoss).toBe(90);
   });
 
   it('distributes review positions across multiple parallel analyzers', async () => {

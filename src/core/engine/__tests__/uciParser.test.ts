@@ -4,6 +4,7 @@ import {
   parseBestMoveLine,
   parseUciInfoLine,
   uciMovesToSan,
+  wdlToExpectedPointsPct,
 } from '../uciParser';
 
 describe('uciParser', () => {
@@ -106,5 +107,41 @@ describe('uciParser', () => {
     expect(cpOrMateToWinPct('mate', 0)).toBe(50);
     expect(cpOrMateToWinPct('mate', 1)).toBeGreaterThan(99.5);
     expect(cpOrMateToWinPct('mate', -1)).toBeLessThan(0.5);
+  });
+
+  it('parses WDL into White-normalized probabilities and symmetric human-calibrated Expected Points', () => {
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const blackTurnFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+
+    const whiteInfo = parseUciInfoLine(
+      'info depth 16 multipv 1 score cp 60 wdl 400 500 100 nodes 1000 nps 10000 pv e2e4',
+      startFen
+    )!;
+    expect(whiteInfo.wdl).toEqual({ win: 400, draw: 500, loss: 100 });
+    expect(whiteInfo.winPct).toBeCloseTo(wdlToExpectedPointsPct({ win: 400, draw: 500, loss: 100 }), 6);
+    expect(whiteInfo.winPct).toBeGreaterThan(50);
+
+    // For Black to move, wdl w/d/l must flip to White's perspective (loss/draw/win)
+    const blackInfo = parseUciInfoLine(
+      'info depth 16 multipv 1 score cp 60 wdl 400 500 100 nodes 1000 nps 10000 pv c7c5',
+      blackTurnFen
+    )!;
+    expect(blackInfo.wdl).toEqual({ win: 100, draw: 500, loss: 400 });
+    expect(whiteInfo.winPct + blackInfo.winPct).toBeCloseTo(100, 6);
+
+    // Symmetry, draw midpoint, and monotonicity
+    expect(wdlToExpectedPointsPct({ win: 0, draw: 1000, loss: 0 })).toBeCloseTo(50, 6);
+    expect(wdlToExpectedPointsPct({ win: 250, draw: 500, loss: 250 })).toBeCloseTo(50, 6);
+    expect(
+      wdlToExpectedPointsPct({ win: 600, draw: 300, loss: 100 })
+    ).toBeGreaterThan(wdlToExpectedPointsPct({ win: 400, draw: 500, loss: 100 }));
+
+    // Mate scores keep extreme >99.5 / <0.5 winPct even if wdl is included
+    const mateWithWdl = parseUciInfoLine(
+      'info depth 16 multipv 1 score mate 2 wdl 990 10 0 nodes 1000 nps 10000 pv d1h5',
+      startFen
+    )!;
+    expect(mateWithWdl.scoreType).toBe('mate');
+    expect(mateWithWdl.winPct).toBeGreaterThan(99.5);
   });
 });
