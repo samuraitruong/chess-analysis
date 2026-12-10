@@ -63,9 +63,9 @@ describe('reviewMath', () => {
         playedUci: 'd1h5',
         bestUci: 'd1h5',
         turn: 'w',
-        bestWinPctWhiteBefore: 72,
+        bestWinPctWhiteBefore: 78,
         secondBestWinPctWhiteBefore: 50,
-        winPctWhiteAfter: 72,
+        winPctWhiteAfter: 78,
         bestScoreTypeBefore: 'cp',
         afterScoreType: 'cp',
         isPieceSacrifice: false,
@@ -270,7 +270,7 @@ describe('reviewMath', () => {
       })
     ).toBe('blunder');
 
-    // Brilliant requires bestWinPct < 90 and afterWinPct >= 45
+    // Brilliant rejects moves when the position was already trivially winning without the sacrifice
     expect(
       classifyMove({
         ...base,
@@ -295,7 +295,22 @@ describe('reviewMath', () => {
     // Invalid move returns false cleanly
     expect(detectPieceSacrifice(greekGiftFen, 'a1a8', 'w')).toBe(false);
 
-    // Brilliant must reject already-winning (>82%) moves even with sacrifice flag
+    // Brilliant rejects already-trivially-winning (>82% second best) moves even with sacrifice flag,
+    // but rewards sacrifices that create a winning advantage from a competitive second-best line.
+    expect(
+      classifyMove({
+        isBook: false,
+        playedUci: 'd3h7',
+        bestUci: 'd3h7',
+        turn: 'w',
+        bestWinPctWhiteBefore: 86,
+        secondBestWinPctWhiteBefore: 84,
+        winPctWhiteAfter: 86,
+        bestScoreTypeBefore: 'cp',
+        afterScoreType: 'cp',
+        isPieceSacrifice: true,
+      })
+    ).toBe('best');
     expect(
       classifyMove({
         isBook: false,
@@ -309,9 +324,9 @@ describe('reviewMath', () => {
         afterScoreType: 'cp',
         isPieceSacrifice: true,
       })
-    ).toBe('best');
+    ).toBe('brilliant');
 
-    // Great requires exact best move, secondGap >= 20, non-forced, and competitive position
+    // Great requires exact best move, secondGap >= 25, non-forced, and critical winning/saving swing
     expect(
       classifyMove({
         isBook: false,
@@ -319,7 +334,7 @@ describe('reviewMath', () => {
         bestUci: 'd1h5',
         turn: 'w',
         bestWinPctWhiteBefore: 72,
-        secondBestWinPctWhiteBefore: 56, // gap 16 < 20 -> not great
+        secondBestWinPctWhiteBefore: 50, // gap 22 < 25 -> not great
         winPctWhiteAfter: 72,
         bestScoreTypeBefore: 'cp',
         afterScoreType: 'cp',
@@ -333,13 +348,13 @@ describe('reviewMath', () => {
         playedUci: 'd1h5',
         bestUci: 'd1h5',
         turn: 'w',
-        bestWinPctWhiteBefore: 72,
-        secondBestWinPctWhiteBefore: 48, // gap 24 >= 20, but forced (<= 2 legal moves)
-        winPctWhiteAfter: 72,
+        bestWinPctWhiteBefore: 78,
+        secondBestWinPctWhiteBefore: 48, // gap 30 >= 25, but forced (<= 3 legal moves)
+        winPctWhiteAfter: 78,
         bestScoreTypeBefore: 'cp',
         afterScoreType: 'cp',
         isPieceSacrifice: false,
-        legalMoveCount: 2,
+        legalMoveCount: 3,
       })
     ).toBe('best');
   });

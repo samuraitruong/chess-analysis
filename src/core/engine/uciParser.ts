@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import type { PvLine } from './types';
 
-const HUMAN_WDL_TEMPERATURE = 1.8;
+const HUMAN_WDL_TEMPERATURE = 2.6;
 
 /**
  * Converts White-normalized WDL per-mille counts into human-calibrated Expected Points [0.1..99.9].

@@ -2,7 +2,8 @@ import { Chess } from 'chess.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createTreeFromPgn } from '../../chess/pgnImport';
 import type { EngineEvaluation } from '../../engine/types';
-import { classifyMove } from '../classifier';
+import { wdlToExpectedPointsPct } from '../../engine/uciParser';
+import { classifyMove, detectPieceSacrifice } from '../classifier';
 import { detectHangingPieceAfterMove, detectLineTacticalWin } from '../coachFeedback';
 import { runGameReview } from '../runGameReview';
 
@@ -336,6 +337,400 @@ describe('classificationFixtures', () => {
       const lastCall = analyzePosition.mock.calls.find((c) => c[0].moves?.length === 6)?.[0];
       expect(lastCall?.startFen).toBe(tree.nodes[tree.rootId].fen);
       expect(lastCall?.moves).toEqual(['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6']);
+    });
+  });
+
+  describe('brilliant and great sacrifices (including mating queen sacs)', () => {
+    it('classifies a forced-mate queen sacrifice as brilliant when no trivial mate/win existed without it', () => {
+      // 1. Qxf7+ forces 1...Rxf7 2. Re8# (or 1...Kh8 2. Qxf8#)
+      const queenSacMateFen = '5rk1/5ppp/q7/8/8/8/Q4PPP/4R1K1 w - - 0 1';
+      const isSac = detectPieceSacrifice(queenSacMateFen, 'a2f7', 'w');
+      expect(isSac).toBe(true);
+
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'a2f7',
+          bestUci: 'a2f7',
+          turn: 'w',
+          bestWinPctWhiteBefore: 99.9,
+          secondBestWinPctWhiteBefore: 60,
+          winPctWhiteAfter: 99.9,
+          bestScoreTypeBefore: 'mate',
+          afterScoreType: 'mate',
+          bestScoreBefore: 2,
+          afterScore: -1,
+          isPieceSacrifice: isSac,
+          legalMoveCount: 28,
+        })
+      ).toBe('brilliant');
+
+      // Even from an already-better (+85%) attacking position, finding a forced-mate queen sac is brilliant
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'a2f7',
+          bestUci: 'a2f7',
+          turn: 'w',
+          bestWinPctWhiteBefore: 99.9,
+          secondBestWinPctWhiteBefore: 85,
+          winPctWhiteAfter: 99.9,
+          bestScoreTypeBefore: 'mate',
+          afterScoreType: 'mate',
+          bestScoreBefore: 2,
+          afterScore: -1,
+          isPieceSacrifice: isSac,
+          legalMoveCount: 28,
+        })
+      ).toBe('brilliant');
+
+      // If another forced mate already existed (>= 92% second best), keep it as best rather than brilliant
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'a2f7',
+          bestUci: 'a2f7',
+          turn: 'w',
+          bestWinPctWhiteBefore: 99.9,
+          secondBestWinPctWhiteBefore: 99.8,
+          winPctWhiteAfter: 99.9,
+          bestScoreTypeBefore: 'mate',
+          afterScoreType: 'mate',
+          bestScoreBefore: 2,
+          afterScore: -1,
+          isPieceSacrifice: isSac,
+          legalMoveCount: 28,
+        })
+      ).toBe('best');
+    });
+
+    it('detects indirect sacrifices where another piece (e.g. queen) is intentionally left en prise', () => {
+      // Qd4 is attacked by Nc6; playing 1. Rg3 leaves the queen en prise
+      const indirectSacFen = '5rk1/5ppp/2n5/8/3Q4/4R3/1B3PPP/6K1 w - - 0 1';
+      const isSac = detectPieceSacrifice(indirectSacFen, 'e3g3', 'w');
+      expect(isSac).toBe(true);
+
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'e3g3',
+          bestUci: 'e3g3',
+          turn: 'w',
+          bestWinPctWhiteBefore: 99.9,
+          secondBestWinPctWhiteBefore: 55,
+          winPctWhiteAfter: 99.9,
+          bestScoreTypeBefore: 'mate',
+          afterScoreType: 'mate',
+          bestScoreBefore: 3,
+          afterScore: -2,
+          isPieceSacrifice: isSac,
+          legalMoveCount: 30,
+        })
+      ).toBe('brilliant');
+    });
+
+    it('does not award brilliant on a forced single legal move and awards great for unique non-sacrifice mates', () => {
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'a2f7',
+          bestUci: 'a2f7',
+          turn: 'w',
+          bestWinPctWhiteBefore: 99.9,
+          secondBestWinPctWhiteBefore: null,
+          winPctWhiteAfter: 99.9,
+          bestScoreTypeBefore: 'mate',
+          afterScoreType: 'mate',
+          isPieceSacrifice: true,
+          legalMoveCount: 1,
+        })
+      ).toBe('best');
+
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'e1e8',
+          bestUci: 'e1e8',
+          turn: 'w',
+          bestWinPctWhiteBefore: 99.9,
+          secondBestWinPctWhiteBefore: 50,
+          winPctWhiteAfter: 99.9,
+          bestScoreTypeBefore: 'mate',
+          afterScoreType: 'mate',
+          isPieceSacrifice: false,
+          legalMoveCount: 25,
+        })
+      ).toBe('great');
+    });
+
+    it('classifies the real-game 33...Qe2+ knockout queen sacrifice as brilliant via WDL and knockout jump', async () => {
+      const pgn =
+        '1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nf3 Nxe4 5. Nc3 Nxc3 6. dxc3 Nc6 7. Be3 Bf5 ' +
+        '8. Qd5 Qd7 9. O-O-O Be7 10. h4 a6 11. Kb1 h6 12. Re1 Be6 13. Qd2 O-O-O 14. Nd4 Nxd4 ' +
+        '15. Bxd4 Rhg8 16. c4 h5 17. b3 g6 18. f3 Rde8 19. Qf2 Kb8 20. Be2 Qd8 21. g4 Bf6 ' +
+        '22. Bd3 Bd7 23. Reg1 Bc6 24. Rh3 Qe7 25. Kc1 Qe6 26. Kd2 Be5 27. c3 Bf4+ 28. Kc2 Re7 ' +
+        '29. Rhh1 Rge8 30. gxh5 gxh5 31. Rg7 Bd7 32. Qg2 c5 33. Bf2 Qe2+';
+      const tree = createTreeFromPgn(pgn);
+      const fenBefore = '1k2r3/1p1brpR1/p2pq3/2p4p/2P2b1P/1PPB1P2/P1K2BQ1/7R b - - 1 33';
+      const fenAfter = '1k2r3/1p1brpR1/p2p4/2p4p/2P2b1P/1PPB1P2/P1K1qBQ1/7R w - - 2 34';
+
+      expect(detectPieceSacrifice(fenBefore, 'e6e2', 'b')).toBe(true);
+
+      // Stockfish 19 WDL calibration keeps 33...Qf6 (+1.55) below 82% for Black
+      const bestEpWhite = wdlToExpectedPointsPct({ win: 0, draw: 0, loss: 1000 });
+      const secondEpWhite = wdlToExpectedPointsPct({ win: 0, draw: 65, loss: 935 });
+      expect(100 - secondEpWhite).toBeLessThan(82);
+
+      // Even if a steeper Win% curve gives 86% to 33...Qf6, the knockout jump (+1.55 -> +5.21) earns brilliant
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'e6e2',
+          bestUci: 'e6e2',
+          turn: 'b',
+          bestWinPctWhiteBefore: bestEpWhite,
+          secondBestWinPctWhiteBefore: 14, // 86% for Black
+          winPctWhiteAfter: bestEpWhite,
+          bestScoreTypeBefore: 'cp',
+          secondBestScoreTypeBefore: 'cp',
+          afterScoreType: 'cp',
+          bestScoreBefore: -521,
+          secondBestScoreBefore: -155,
+          afterScore: -565,
+          isPieceSacrifice: true,
+        })
+      ).toBe('brilliant');
+
+      // Counterexample: already up +5.0 -> +7.0 is trivially winning, so keep as best
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'e6e2',
+          bestUci: 'e6e2',
+          turn: 'b',
+          bestWinPctWhiteBefore: 2,
+          secondBestWinPctWhiteBefore: 5, // 95% for Black
+          winPctWhiteAfter: 2,
+          bestScoreTypeBefore: 'cp',
+          secondBestScoreTypeBefore: 'cp',
+          afterScoreType: 'cp',
+          bestScoreBefore: -700,
+          secondBestScoreBefore: -500,
+          afterScore: -700,
+          isPieceSacrifice: true,
+        })
+      ).toBe('best');
+
+      // End-to-end runGameReview on the full game
+      const summary = await runGameReview({
+        tree,
+        depth: 16,
+        analyzer: {
+          analyzePosition: vi.fn(async ({ fen, depth }) => {
+            if (fen === fenBefore) {
+              return makeEval(fen, depth, {
+                bestMoveUci: 'e6e2',
+                lines: [
+                  {
+                    multipv: 1,
+                    depth,
+                    scoreType: 'cp',
+                    score: -521,
+                    winPct: bestEpWhite,
+                    wdl: { win: 0, draw: 0, loss: 1000 },
+                    nodes: 317819,
+                    nps: 120000,
+                    uciMoves: ['e6e2', 'd3e2', 'e7e2'],
+                    sanMoves: ['Qe2+', 'Bxe2', 'Rxe2+'],
+                  },
+                  {
+                    multipv: 2,
+                    depth,
+                    scoreType: 'cp',
+                    score: -155,
+                    winPct: secondEpWhite,
+                    wdl: { win: 0, draw: 65, loss: 935 },
+                    nodes: 317819,
+                    nps: 120000,
+                    uciMoves: ['e6f6'],
+                    sanMoves: ['Qf6'],
+                  },
+                ],
+              });
+            }
+            if (fen === fenAfter) {
+              return makeEval(fen, depth, {
+                bestMoveUci: 'd3e2',
+                lines: [
+                  {
+                    multipv: 1,
+                    depth,
+                    scoreType: 'cp',
+                    score: -565,
+                    winPct: bestEpWhite,
+                    wdl: { win: 0, draw: 0, loss: 1000 },
+                    nodes: 77477,
+                    nps: 151000,
+                    uciMoves: ['d3e2', 'e7e2'],
+                    sanMoves: ['Bxe2', 'Rxe2+'],
+                  },
+                ],
+              });
+            }
+            return makeEval(fen, depth);
+          }),
+        },
+      });
+
+      const lastMove = summary.moves[summary.moves.length - 1];
+      expect(lastMove.san).toBe('Qe2+');
+      expect(lastMove.classification).toBe('brilliant');
+    });
+
+    it('does not treat counter-attacking a queen or knight while a piece is attacked by a pawn as a brilliant sacrifice', () => {
+      // Rook on a4 attacked by pawn b5; White plays defended Bg5 counter-attacking Qd8 (both defended and undefended)
+      const counterDefendedQueenFen = '3q1rk1/5ppp/8/1p6/R7/5N2/5PPP/2B3K1 w - - 0 1';
+      expect(detectPieceSacrifice(counterDefendedQueenFen, 'c1g5', 'w')).toBe(false);
+
+      const counterUndefendedQueenFen = '3q2k1/5ppp/8/1p6/R7/5N2/5PPP/2B3K1 w - - 0 1';
+      expect(detectPieceSacrifice(counterUndefendedQueenFen, 'c1g5', 'w')).toBe(false);
+
+      // Rook on a4 attacked by pawn b5; White plays c5 counter-attacking Qd6
+      const pawnCounterQueenFen = '5k2/5ppp/3q4/1p6/R1P5/8/5PPP/6K1 w - - 0 1';
+      expect(detectPieceSacrifice(pawnCounterQueenFen, 'c4c5', 'w')).toBe(false);
+
+      // Knight on f3 attacked by pawn g4; White plays d5 counter-attacking Nc6
+      const counterKnightFen =
+        'r1bqkbnr/pppp1ppp/2n5/8/3P2p1/5N2/PPP1PPPP/RNBQKB1R w KQkq - 0 1';
+      expect(detectPieceSacrifice(counterKnightFen, 'd4d5', 'w')).toBe(false);
+
+      expect(
+        classifyMove({
+          isBook: false,
+          playedUci: 'c1g5',
+          bestUci: 'c1g5',
+          turn: 'w',
+          bestWinPctWhiteBefore: 60,
+          secondBestWinPctWhiteBefore: 52,
+          winPctWhiteAfter: 60,
+          bestScoreTypeBefore: 'cp',
+          afterScoreType: 'cp',
+          isPieceSacrifice: detectPieceSacrifice(counterDefendedQueenFen, 'c1g5', 'w'),
+        })
+      ).toBe('best');
+    });
+  });
+
+  describe('great move tightening', () => {
+    const baseGreat = {
+      isBook: false,
+      playedUci: 'd1h5',
+      bestUci: 'd1h5',
+      turn: 'w' as const,
+      bestWinPctWhiteBefore: 78,
+      secondBestWinPctWhiteBefore: 48,
+      winPctWhiteAfter: 78,
+      bestScoreTypeBefore: 'cp' as const,
+      afterScoreType: 'cp' as const,
+      isPieceSacrifice: false,
+      legalMoveCount: 25,
+    };
+
+    it('rejects routine recaptures, check evasions, tap-in mates, promotions, and already-winning gaps', () => {
+      // Routine recapture / capturing a piece just dropped on prevTo
+      expect(classifyMove({ ...baseGreat, isCaptureOnPrevSquare: true })).toBe('best');
+
+      // Forced check evasion (<= 5 legal moves while in check)
+      expect(classifyMove({ ...baseGreat, inCheckBefore: true, legalMoveCount: 5 })).toBe('best');
+
+      // Tap-in checkmate on the board
+      expect(
+        classifyMove({
+          ...baseGreat,
+          bestWinPctWhiteBefore: 99.9,
+          secondBestWinPctWhiteBefore: 50,
+          winPctWhiteAfter: 100,
+          bestScoreTypeBefore: 'mate',
+          afterScoreType: 'mate',
+          afterScore: 0,
+        })
+      ).toBe('best');
+
+      // Obvious pawn promotion
+      expect(classifyMove({ ...baseGreat, playedUci: 'e7e8q', bestUci: 'e7e8q', isPromotion: true })).toBe('best');
+
+      // Already winning even on 2nd-best line (88 vs 62 -> gap 26, but secondBest > 52)
+      expect(
+        classifyMove({
+          ...baseGreat,
+          bestWinPctWhiteBefore: 88,
+          secondBestWinPctWhiteBefore: 62,
+          winPctWhiteAfter: 88,
+        })
+      ).toBe('best');
+    });
+
+    it('awards great for genuine only-winning and only-saving moves', () => {
+      // Only winning move (best 78%, second-best 48% -> gap 30)
+      expect(classifyMove(baseGreat)).toBe('great');
+
+      // Only saving move from a losing alternative (best 52%, second-best 22% -> gap 30)
+      expect(
+        classifyMove({
+          ...baseGreat,
+          bestWinPctWhiteBefore: 52,
+          secondBestWinPctWhiteBefore: 22,
+          winPctWhiteAfter: 52,
+        })
+      ).toBe('great');
+    });
+
+    it('does not classify an obvious recapture in a real game (1. e4 d5 2. exd5 Qxd5) as great', async () => {
+      const tree = createTreeFromPgn('1. e4 d5 2. exd5 Qxd5');
+      const afterExd5Fen = 'rnbqkbnr/ppp1pppp/8/3P4/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2';
+
+      const summary = await runGameReview({
+        tree,
+        depth: 12,
+        analyzer: {
+          analyzePosition: vi.fn(async ({ fen, depth }) => {
+            if (fen === afterExd5Fen) {
+              return makeEval(fen, depth, {
+                bestMoveUci: 'd8d5',
+                lines: [
+                  {
+                    multipv: 1,
+                    depth,
+                    scoreType: 'cp',
+                    score: 0,
+                    winPct: 50,
+                    nodes: 1000,
+                    nps: 50000,
+                    uciMoves: ['d8d5'],
+                    sanMoves: ['Qxd5'],
+                  },
+                  {
+                    multipv: 2,
+                    depth,
+                    scoreType: 'cp',
+                    score: 220,
+                    winPct: 78, // huge gap (28%) for Black if not recapturing
+                    nodes: 1000,
+                    nps: 50000,
+                    uciMoves: ['g8f6'],
+                    sanMoves: ['Nf6'],
+                  },
+                ],
+              });
+            }
+            return makeEval(fen, depth);
+          }),
+        },
+      });
+
+      const qxd5Review = summary.moves[3];
+      expect(qxd5Review.san).toBe('Qxd5');
+      expect(qxd5Review.classification).toBe('best');
     });
   });
 });

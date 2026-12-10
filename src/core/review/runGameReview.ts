@@ -81,13 +81,22 @@ function buildMoveReview(params: {
   const isBook = opening !== null && node.ply <= opening.lastBookPly;
   const isPieceSacrifice = !isBook && detectPieceSacrifice(prevNode.fen, node.uci, node.turn);
   let legalMoveCount: number | undefined;
+  let inCheckBefore: boolean | undefined;
   if (!isBook) {
     try {
-      legalMoveCount = new Chess(prevNode.fen).moves().length;
+      const chessBefore = new Chess(prevNode.fen);
+      legalMoveCount = chessBefore.moves().length;
+      inCheckBefore = chessBefore.inCheck();
     } catch {
       legalMoveCount = undefined;
+      inCheckBefore = undefined;
     }
   }
+  const prevTo = prevNode.uci && prevNode.uci.length >= 4 ? prevNode.uci.slice(2, 4) : null;
+  const isCaptureOnPrevSquare = Boolean(
+    prevTo && node.uci.slice(2, 4) === prevTo && node.san.includes('x')
+  );
+  const isPromotion = node.uci.length > 4;
   const bestUci = evalBefore.bestMoveUci ?? bestLineBefore?.uciMoves[0] ?? null;
   const phase = detectGamePhase(node.fen, node.ply, isBook);
   const bestMotifs =
@@ -138,8 +147,10 @@ function buildMoveReview(params: {
     secondBestWinPctWhiteBefore,
     winPctWhiteAfter,
     bestScoreTypeBefore,
+    secondBestScoreTypeBefore: secondLineBefore?.scoreType,
     afterScoreType,
     bestScoreBefore,
+    secondBestScoreBefore: secondLineBefore?.score,
     afterScore,
     hasEquivalentOutcome,
     prevOpponentWinPctLoss,
@@ -147,6 +158,9 @@ function buildMoveReview(params: {
     gaveTacticalOpportunity,
     isPieceSacrifice,
     legalMoveCount,
+    inCheckBefore,
+    isCaptureOnPrevSquare,
+    isPromotion,
   });
 
   const winPctLoss = hasEquivalentOutcome ? 0 : rawLoss;
